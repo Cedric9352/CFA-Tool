@@ -1,0 +1,90 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import { createPreviewBackend } from '../preview/backend'
+import type { ParsedMarkdown } from '../types'
+import { ContentRenderer } from './ContentRenderer'
+
+describe('ContentRenderer', () => {
+  it('renders GFM tables and KaTeX from markdown', () => {
+    const { container } = render(<ContentRenderer content={'## Formula\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n$PV$'} />)
+    expect(screen.getByRole('heading', { name: 'Formula' })).toBeInTheDocument()
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    expect(container.querySelector('.katex')).toBeInTheDocument()
+  })
+
+  it('renders CFA formulas with subscripts rather than superscripts', () => {
+    const { container } = render(<ContentRenderer content={'$V_E-P=(V-P)+(V_E-V)$'} />)
+    expect(container.querySelector('.katex msub')).not.toBeNull()
+    expect(container.querySelector('.katex msup')).toBeNull()
+  })
+
+  it('allows only the six CFA marker classes while sanitizing unsafe HTML', () => {
+    const markers = ['cfa-error', 'cfa-conclusion', 'cfa-definition', 'cfa-exam', 'cfa-practice-pack', 'cfa-mock']
+    const content = `${markers.map((className, index) => `<span class="${className}">marker-${index}</span>`).join('')}<span class="other-class">other</span><script>alert(1)</script><img src="x" onerror="alert(1)">`
+    const { container } = render(<ContentRenderer content={content} />)
+    markers.forEach((className, index) => expect(screen.getByText(`marker-${index}`)).toHaveClass(className))
+    expect(screen.getByText('other')).toHaveAttribute('class', '')
+    expect(container.querySelector('script')).not.toBeInTheDocument()
+    expect(container.querySelector('img')).not.toBeInTheDocument()
+  })
+
+  it('loads image embeds through the backend and applies numeric width aliases', async () => {
+    const backend = createPreviewBackend()
+    const loadAttachment = vi.spyOn(backend, 'loadAttachment')
+    const content = '![[chart.png|524]]'
+    const parsed: ParsedMarkdown = {
+      normalized: content,
+      highlights: [],
+      block_ids: [],
+      property_spans: [],
+      embeds: [{ start: 0, end: new TextEncoder().encode(content).length, target: { path: 'chart.png', heading: null, block_id: null }, alias: '524' }],
+      diagnostics: [],
+    }
+
+    render(<ContentRenderer backend={backend} repositoryId={1} documentPath="notes/note.md" content={content} parsed={parsed} />)
+
+    expect(screen.getByRole('status')).toHaveTextContent('正在加载图片')
+    const image = await screen.findByRole('img', { name: 'chart.png' })
+    expect(image).toHaveAttribute('width', '524')
+    expect(image).toHaveAttribute('src', expect.stringMatching(/^data:image\/png;base64,/))
+    expect(loadAttachment).toHaveBeenCalledWith({ repository_id: 1, document_path: 'notes/note.md', target: 'chart.png' })
+  })
+
+  it('shows an image placeholder when attachment loading fails', async () => {
+    const backend = createPreviewBackend()
+    backend.loadAttachment = vi.fn().mockRejectedValue(new Error('missing'))
+    const content = '![[missing.png]]'
+    const parsed: ParsedMarkdown = {
+      normalized: content,
+      highlights: [],
+      block_ids: [],
+      property_spans: [],
+      embeds: [{ start: 0, end: new TextEncoder().encode(content).length, target: { path: 'missing.png', heading: null, block_id: null }, alias: null }],
+      diagnostics: [],
+    }
+
+    render(<ContentRenderer backend={backend} repositoryId={1} documentPath="notes/note.md" content={content} parsed={parsed} />)
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('图片加载失败：missing.png（missing）'))
+  })
+
+  it('renders parsed Obsidian extensions as safe UI', () => {
+    const content = 'See ==important==. ^rule\n\n%%PP:level=2%%\n\n![[notes/risk.md#VaR^formula|Risk formula]]'
+    const encoded = new TextEncoder()
+    const offset = (value: string) => encoded.encode(content.slice(0, content.indexOf(value))).length
+    const parsed: ParsedMarkdown = {
+      normalized: content,
+      highlights: [{ start: offset('==important=='), end: offset('==important==') + encoded.encode('==important==').length, text: 'important' }],
+      block_ids: [{ line: 1, id: 'rule' }],
+      property_spans: [{ start: offset('%%PP:level=2%%'), end: offset('%%PP:level=2%%') + encoded.encode('%%PP:level=2%%').length, properties: { level: '2' }, raw: '%%PP:level=2%%' }],
+      embeds: [{ start: offset('![[notes/risk.md'), end: content.length, target: { path: 'notes/risk.md', heading: 'VaR', block_id: 'formula' }, alias: 'Risk formula' }],
+      diagnostics: [],
+    }
+
+    const { container } = render(<ContentRenderer content={content} parsed={parsed} />)
+    expect(screen.getByText('important').tagName).toBe('MARK')
+    expect(screen.getByLabelText('块锚点 rule')).toHaveAttribute('id', 'rule')
+    expect(screen.getByLabelText('PP 属性')).toHaveTextContent('level=2')
+    expect(screen.getByRole('link', { name: '嵌入引用：notes/risk.md#VaR^formula' })).toHaveTextContent('Risk formula')
+    expect(container.querySelector('script')).not.toBeInTheDocument()
+  })
+})

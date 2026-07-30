@@ -1,0 +1,221 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import App from './App'
+import { createPreviewBackend } from './preview/backend'
+import type { Backend } from './types'
+
+function renderApp(backend: Backend = createPreviewBackend()) {
+  return { backend, ...render(<App backend={backend} />) }
+}
+
+async function openPreviewDocument(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByText('CFA Notes (preview)')
+  await user.type(screen.getByRole('searchbox', { name: '搜索已索引笔记' }), 'present')
+  await user.click(screen.getByRole('button', { name: '搜索' }))
+  await user.click(await screen.findByRole('button', { name: /Time Value of Money/ }))
+  await screen.findByRole('heading', { name: 'Time Value of Money', level: 1 })
+}
+
+describe('App bootstrap and library', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('shows loading until the bootstrap requests resolve in parallel', async () => {
+    let resolveRepositories: ((value: Awaited<ReturnType<Backend['listRepositories']>>) => void) | undefined
+    const backend = createPreviewBackend()
+    const listRepositories = vi.fn(() => new Promise<Awaited<ReturnType<Backend['listRepositories']>>>((resolve) => { resolveRepositories = resolve }))
+    renderApp({ ...backend, listRepositories })
+
+    expect(screen.getByText('正在加载本地工作区…')).toBeInTheDocument()
+    expect(listRepositories).toHaveBeenCalledOnce()
+
+    await act(async () => { resolveRepositories?.([]) })
+    expect(await screen.findByText(/还没有仓库/)).toBeInTheDocument()
+  })
+
+  it('renders an explicit empty repository state', async () => {
+    const backend = createPreviewBackend()
+    renderApp({ ...backend, listRepositories: async () => [] })
+    expect(await screen.findByText(/还没有仓库/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '选择一篇 Markdown 笔记' })).toBeInTheDocument()
+  })
+
+  it('adds a repository through the backend', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    const addRepository = vi.spyOn(backend, 'addRepository')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: '添加仓库' }))
+    await user.clear(screen.getByLabelText('名称'))
+    await user.type(screen.getByLabelText('名称'), 'Second Vault')
+    await user.clear(screen.getByLabelText('本地路径'))
+    await user.type(screen.getByLabelText('本地路径'), 'D:/notes')
+    await user.click(screen.getByRole('button', { name: '添加本地仓库' }))
+
+    await waitFor(() => expect(addRepository).toHaveBeenCalledWith({ name: 'Second Vault', path: 'D:/notes' }))
+    expect(await screen.findByRole('option', { name: 'Second Vault' })).toBeInTheDocument()
+  })
+
+  it('keeps an empty platform notes suggestion empty and uses cross-platform copy', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    backend.defaultNotesPath = async () => ''
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: '添加仓库' }))
+    expect(screen.getByLabelText('本地路径')).toHaveValue('')
+    expect(screen.getByLabelText('本地路径')).toHaveAttribute('placeholder', '输入 notes 仓库的绝对路径')
+    expect(screen.queryByText('D:/work/ai-work/documents/cfa-notes')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '设置' }))
+    expect(screen.getByText('未发现同级 notes 目录，请手动输入')).toBeInTheDocument()
+  })
+
+  it('indexes and removes a repository through the backend', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    const indexRepository = vi.spyOn(backend, 'indexRepository')
+    const removeRepository = vi.spyOn(backend, 'removeRepository')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: '索引' }))
+    await waitFor(() => expect(indexRepository).toHaveBeenCalledWith({ repository_id: 1 }))
+    await user.click(screen.getByRole('button', { name: '移除' }))
+    await user.click(screen.getByRole('button', { name: '确认移除' }))
+
+    await waitFor(() => expect(removeRepository).toHaveBeenCalledWith({ repository_id: 1 }))
+    expect(await screen.findByText(/还没有仓库/)).toBeInTheDocument()
+  })
+
+  it('does not search an empty query and reads a selected search hit', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    const searchDocuments = vi.spyOn(backend, 'searchDocuments')
+    const readDocument = vi.spyOn(backend, 'readDocument')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    expect(searchDocuments).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '搜索' }))
+    expect(searchDocuments).not.toHaveBeenCalled()
+
+    await openPreviewDocument(user)
+    expect(searchDocuments).toHaveBeenCalledWith({ repository_id: 1, query: 'present', limit: 50 })
+    expect(readDocument).toHaveBeenCalledWith({ repository_id: 1, relative_path: 'Level I/Quantitative Methods/Time Value of Money.md' })
+    expect(screen.getByText('Level I/Quantitative Methods/Time Value of Money.md#Compounding^frequency-rule')).toBeInTheDocument()
+    expect(screen.getByText(/Match the/)).toBeInTheDocument()
+  })
+
+  it('syncs, indexes, and refreshes the active search', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    const sync = vi.spyOn(backend, 'gitSync')
+    const index = vi.spyOn(backend, 'indexRepository')
+    const search = vi.spyOn(backend, 'searchDocuments')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+    await user.type(screen.getByRole('searchbox'), 'present')
+    await user.click(screen.getByRole('button', { name: '搜索' }))
+    await screen.findByRole('button', { name: /Time Value of Money/ })
+    search.mockClear()
+
+    await user.click(screen.getByRole('button', { name: /同步/ }))
+
+    await waitFor(() => expect(sync).toHaveBeenCalledWith({ repository_id: 1, remote: null, branch: null, fast_forward: true }))
+    expect(index).toHaveBeenCalledWith({ repository_id: 1 })
+    expect(search).toHaveBeenCalledWith({ repository_id: 1, query: 'present', limit: 50 })
+  })
+})
+
+describe('App feature workflows', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('answers a pasted exercise with separated notes and model sections', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    backend.apiKeyStatus = async () => ({ configured: true })
+    const answerQuestion = vi.spyOn(backend, 'answerQuestion')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: '学习助手' }))
+    await user.type(screen.getByLabelText('题目'), 'A bond question with several choices')
+    await user.click(screen.getByRole('button', { name: '基于笔记回答' }))
+
+    expect(await screen.findByRole('heading', { name: '笔记依据' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '模型补充' })).toBeInTheDocument()
+    expect(screen.getByText('非笔记来源，仅限 CFA 相关知识')).toBeInTheDocument()
+    expect(answerQuestion).toHaveBeenCalledWith(expect.objectContaining({ repository_id: 1, kind: 'exercise', text: 'A bond question with several choices' }))
+  })
+
+  it('supports free questions and correction transitions', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    backend.apiKeyStatus = async () => ({ configured: true })
+    const answerQuestion = vi.spyOn(backend, 'answerQuestion')
+    const transition = vi.spyOn(backend, 'transitionCorrection')
+    renderApp(backend)
+    await openPreviewDocument(user)
+    await user.click(screen.getByRole('button', { name: '学习助手' }))
+
+    await user.click(screen.getByRole('tab', { name: '提问' }))
+    await user.type(screen.getByLabelText('问题'), 'Why does duration matter?')
+    await user.click(screen.getByRole('button', { name: '基于笔记回答' }))
+    await waitFor(() => expect(answerQuestion).toHaveBeenCalledWith(expect.objectContaining({ kind: 'question' })))
+
+    await user.click(screen.getByRole('tab', { name: '勘误' }))
+    await user.type(screen.getByLabelText('原文'), 'old')
+    await user.type(screen.getByLabelText('替换文本'), 'new')
+    await user.type(screen.getByLabelText('原因'), 'incorrect')
+    await user.click(screen.getByRole('button', { name: '创建开放勘误' }))
+    expect(await screen.findByText('开放')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '接受' }))
+    expect(transition).toHaveBeenCalledWith(expect.objectContaining({ action: 'accept' }))
+    expect(await screen.findByText('已接受')).toBeInTheDocument()
+  })
+
+  it('loads ten daily focus items and can regenerate them', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    backend.apiKeyStatus = async () => ({ configured: true })
+    const generateDailyFocus = vi.spyOn(backend, 'generateDailyFocus')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: '每日重点' }))
+    expect(await screen.findByText('每日重点 10')).toBeInTheDocument()
+    expect(generateDailyFocus).toHaveBeenCalledWith(expect.objectContaining({ force: false }))
+    await user.click(screen.getByRole('button', { name: '重新生成' }))
+    await waitFor(() => expect(generateDailyFocus).toHaveBeenCalledWith(expect.objectContaining({ force: true })))
+  })
+
+  it('saves UI/AI settings locally and manages API key without echoing it', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    const saveApiKey = vi.spyOn(backend, 'saveApiKey')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+    await user.click(screen.getByRole('button', { name: '设置' }))
+
+    await user.clear(screen.getByLabelText('AI 模型'))
+    await user.type(screen.getByLabelText('AI 模型'), 'cfa-local')
+    await user.click(screen.getByRole('switch', { name: '启动时打开上次阅读' }))
+    await user.click(screen.getByRole('button', { name: '保存本地设置' }))
+    expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('cfa-local')
+    expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"auto_open_last":false')
+
+    const keyInput = screen.getByLabelText('新 API Key')
+    await user.type(keyInput, 'top-secret-key')
+    await user.click(screen.getByRole('button', { name: '保存密钥' }))
+    await waitFor(() => expect(saveApiKey).toHaveBeenCalledWith({ api_key: 'top-secret-key' }))
+    expect(keyInput).toHaveValue('')
+    expect(localStorage.getItem('cfa-local-study-settings-v1')).not.toContain('top-secret-key')
+    expect(screen.getByText(/状态：已配置/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '删除' }))
+    expect(await screen.findByText(/状态：未配置/)).toBeInTheDocument()
+  })
+})

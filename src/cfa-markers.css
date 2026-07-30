@@ -1,0 +1,36 @@
+/* CFA note markers migrated from the user-provided custom.scss. */
+.study-prose .cfa-error,
+.study-prose .cfa-conclusion,
+.study-prose .cfa-definition,
+.study-prose .cfa-exam,
+.study-prose .cfa-practice-pack,
+.study-prose .cfa-mock {
+  border-radius: 0.25em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  font-weight: 600;
+  padding: 0.05em 0.22em;
+}
+
+.study-prose .cfa-error { background-color: rgba(220, 38, 38, 0.13); color: #b91c1c; }
+.study-prose .cfa-conclusion { background-color: rgba(5, 150, 105, 0.13); color: #047857; }
+.study-prose .cfa-definition { background-color: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
+.study-prose .cfa-exam { background-color: rgba(217, 119, 6, 0.16); color: #b45309; }
+.study-prose .cfa-practice-pack { background-color: rgba(126, 34, 206, 0.13); color: #7e22ce; }
+.study-prose .cfa-mock { background-color: rgba(13, 148, 136, 0.15); color: #0f766e; }
+
+html[data-theme="dark"] .study-prose .cfa-error { background-color: rgba(252, 165, 165, 0.18); color: #fca5a5; }
+html[data-theme="dark"] .study-prose .cfa-conclusion { background-color: rgba(110, 231, 183, 0.16); color: #6ee7b7; }
+html[data-theme="dark"] .study-prose .cfa-definition { background-color: rgba(147, 197, 253, 0.17); color: #93c5fd; }
+html[data-theme="dark"] .study-prose .cfa-exam { background-color: rgba(253, 186, 116, 0.17); color: #fdba74; }
+html[data-theme="dark"] .study-prose .cfa-practice-pack { background-color: rgba(216, 180, 254, 0.17); color: #d8b4fe; }
+html[data-theme="dark"] .study-prose .cfa-mock { background-color: rgba(94, 234, 212, 0.16); color: #5eead4; }
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] .study-prose .cfa-error { background-color: rgba(252, 165, 165, 0.18); color: #fca5a5; }
+  html[data-theme="system"] .study-prose .cfa-conclusion { background-color: rgba(110, 231, 183, 0.16); color: #6ee7b7; }
+  html[data-theme="system"] .study-prose .cfa-definition { background-color: rgba(147, 197, 253, 0.17); color: #93c5fd; }
+  html[data-theme="system"] .study-prose .cfa-exam { background-color: rgba(253, 186, 116, 0.17); color: #fdba74; }
+  html[data-theme="system"] .study-prose .cfa-practice-pack { background-color: rgba(216, 180, 254, 0.17); color: #d8b4fe; }
+  html[data-theme="system"] .study-prose .cfa-mock { background-color: rgba(94, 234, 212, 0.16); color: #5eead4; }
+}

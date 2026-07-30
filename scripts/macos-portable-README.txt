@@ -1,0 +1,22 @@
+CFA Tool 0.1.0 - macOS Apple Silicon portable build
+
+运行方式
+1. 解压整个目录，保留 CFA Tool.app、portable.flag 和 data 的相对位置。
+2. 首次运行请在 Finder 中右键 CFA Tool.app，选择“打开”，再确认运行未签名应用。
+3. 仅在你确认压缩包来源可信且已核对 SHA256SUMS 后，如仍被隔离属性阻止，可在本目录执行：
+   xattr -dr com.apple.quarantine "CFA Tool.app"
+4. 在应用左侧添加本地 notes 仓库并执行“索引”。发行包不包含任何 notes；若本目录存在 notes 文件夹，应用会将它作为建议路径。
+
+Portable 数据目录
+- portable.flag 启用便携模式；SQLite 索引、仓库注册、勘误和刷题记录写入本目录的 data/cfa-tool.sqlite3，不会写入 CFA Tool.app 内。
+- 复制整个目录可携带 SQLite 数据。界面与 AI 非敏感偏好仍由当前 macOS 用户的 WebView 应用存储管理。
+- OpenAI-compatible API Key 仅保存在当前 macOS 用户的 Keychain，不写入 SQLite、notes 或本目录，因此不会随 portable 目录复制。
+
+Git 与凭据边界
+- Git 状态/同步功能要求系统 PATH 中存在 git，并由当前用户自行配置 SSH、Git credential helper 或其他访问权限。
+- 本发行包不包含 Git 凭据、SSH key、API key 或 notes。
+- 同步仅允许 fetch 与 fast-forward merge；应用不会执行 commit、push、stash、reset、rebase 或自动解决冲突。
+
+系统要求
+- Apple Silicon Mac（arm64），macOS 12 或更高版本。
+- 此构建 unsigned/unnotarized，仅供确认来源可信的两位用户自行使用。
