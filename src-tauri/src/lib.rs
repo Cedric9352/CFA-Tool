@@ -126,6 +126,7 @@ pub fn run() {
             commands::verify_answer,
             commands::test_ai_connection,
             commands::answer_question,
+            commands::list_assistant_history,
             commands::generate_daily_focus,
             commands::list_daily_focus_history,
         ])

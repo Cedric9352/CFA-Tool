@@ -151,6 +151,31 @@ describe('App feature workflows', () => {
     expect(answerQuestion).toHaveBeenCalledWith(expect.objectContaining({ repository_id: 1, kind: 'exercise', text: 'A bond question with several choices' }))
   })
 
+  it('switches bilingual answers and restores persisted history after citation navigation', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    backend.apiKeyStatus = async () => ({ configured: true })
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: '学习助手' }))
+    await user.click(screen.getByRole('tab', { name: '提问' }))
+    await user.type(screen.getByLabelText('问题'), 'Why does duration matter?')
+    await user.click(screen.getByRole('button', { name: '基于笔记回答' }))
+
+    expect(await screen.findByText(/首先为 Why does duration matter/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'English' }))
+    expect(await screen.findByText(/Start by matching the interest-rate frequency/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '中文' }))
+
+    await user.click(screen.getByRole('button', { name: /来源：/ }))
+    await user.click(screen.getByRole('button', { name: '学习助手' }))
+    await user.click(screen.getByRole('tab', { name: '历史' }))
+    expect(await screen.findByText('Why does duration matter?')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '查看回答' }))
+    expect(await screen.findByText(/首先为 Why does duration matter/)).toBeInTheDocument()
+  })
+
   it('supports free questions and correction transitions', async () => {
     const user = userEvent.setup()
     const backend = createPreviewBackend()
@@ -187,6 +212,8 @@ describe('App feature workflows', () => {
 
     await user.click(screen.getByRole('button', { name: '每日重点' }))
     expect(await screen.findByText('每日重点 10')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'English' }))
+    expect(await screen.findByText('Daily focus 10')).toBeInTheDocument()
     expect(generateDailyFocus).toHaveBeenCalledWith(expect.objectContaining({ force: false }))
     await user.click(screen.getByRole('button', { name: '重新生成' }))
     await waitFor(() => expect(generateDailyFocus).toHaveBeenCalledWith(expect.objectContaining({ force: true })))

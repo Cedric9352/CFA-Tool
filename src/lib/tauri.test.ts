@@ -19,6 +19,7 @@ const inputCalls = [
   ['generateNotes', 'generate_notes', { config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' }, topic: 't', sources: [] }],
   ['verifyAnswer', 'verify_answer', { config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' }, question: 'q', answer: 'a', sources: [] }],
   ['answerQuestion', 'answer_question', { repository_id: 1, config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' }, kind: 'question', text: 'q', images: [] }],
+  ['listAssistantHistory', 'list_assistant_history', { repository_id: 1, limit: 200 }],
   ['generateDailyFocus', 'generate_daily_focus', { repository_id: 1, config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' }, force: false }],
   ['listDailyFocusHistory', 'list_daily_focus_history', { repository_id: 1, limit: 365 }],
 ] as const

@@ -1,7 +1,7 @@
-import { CheckCircle2, Eraser, FilePenLine, ImagePlus, MessageSquareText, Send, Sparkles, X } from 'lucide-react'
+import { CheckCircle2, Eraser, FilePenLine, History, ImagePlus, Languages, MessageSquareText, Send, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../lib/tauri'
-import type { AiConfig, AnswerQuestionResult, AssistantRequestKind, Backend, Citation, Correction, CorrectionAction, DocumentContent, QuestionImage, ReadDocumentInput, Repository } from '../types'
+import type { AiConfig, AnswerQuestionResult, AssistantHistoryEntry, AssistantRequestKind, Backend, Citation, Correction, CorrectionAction, DocumentContent, QuestionImage, ReadDocumentInput, Repository } from '../types'
 import { ContentRenderer } from './ContentRenderer'
 
 interface AssistantViewProps {
@@ -14,7 +14,8 @@ interface AssistantViewProps {
   onOpenSettings: () => void
 }
 
-type AssistantTab = 'exercise' | 'question' | 'corrections'
+type AssistantTab = 'exercise' | 'question' | 'history' | 'corrections'
+type AnswerLanguage = 'zh' | 'en'
 type SelectedImage = QuestionImage & { size: number; preview: string }
 
 const MAX_IMAGES = 4
@@ -28,6 +29,11 @@ export function AssistantView({ backend, repositories, activeDocument, aiConfig,
   const [images, setImages] = useState<SelectedImage[]>([])
   const [result, setResult] = useState<AnswerQuestionResult | null>(null)
   const [resultStats, setResultStats] = useState<{ images: number; citations: number } | null>(null)
+  const [language, setLanguage] = useState<AnswerLanguage>('zh')
+  const [history, setHistory] = useState<AssistantHistoryEntry[]>([])
+  const [expandedHistoryId, setExpandedHistoryId] = useState<number | null>(null)
+  const [historyBusy, setHistoryBusy] = useState(false)
+  const [historyMessage, setHistoryMessage] = useState('')
   const [corrections, setCorrections] = useState<Correction[]>([])
   const [originalText, setOriginalText] = useState('')
   const [replacementText, setReplacementText] = useState('')
@@ -35,6 +41,7 @@ export function AssistantView({ backend, repositories, activeDocument, aiConfig,
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const historyRequestRef = useRef(0)
 
   useEffect(() => {
     if (activeDocument) setRepositoryId(activeDocument.repository_id)
@@ -49,6 +56,32 @@ export function AssistantView({ backend, repositories, activeDocument, aiConfig,
       .catch(() => undefined)
     return () => { active = false }
   }, [activeDocument, backend])
+
+  const refreshHistory = async (targetRepositoryId: number) => {
+    const requestId = ++historyRequestRef.current
+    setHistoryBusy(true)
+    setHistoryMessage('')
+    try {
+      const entries = await backend.listAssistantHistory({ repository_id: targetRepositoryId, limit: 200 })
+      if (historyRequestRef.current === requestId) setHistory(entries)
+    } catch (error) {
+      if (historyRequestRef.current === requestId) setHistoryMessage(errorMessage(error))
+    } finally {
+      if (historyRequestRef.current === requestId) setHistoryBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    setHistory([])
+    setExpandedHistoryId(null)
+    if (repositoryId !== null) void refreshHistory(repositoryId)
+    else {
+      historyRequestRef.current += 1
+      setHistoryBusy(false)
+    }
+    // refreshHistory is tied to the selected repository.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backend, repositoryId])
 
   const addImages = async (files: File[]) => {
     setMessage('')
@@ -92,6 +125,7 @@ export function AssistantView({ backend, repositories, activeDocument, aiConfig,
       })
       setResult(outcome)
       setResultStats({ images: submittedImageCount, citations: outcome.citations.length })
+      await refreshHistory(repositoryId)
     } catch (error) {
       setMessage(errorMessage(error))
     } finally {
@@ -149,10 +183,13 @@ export function AssistantView({ backend, repositories, activeDocument, aiConfig,
         <div className="mb-5 flex w-fit rounded-xl bg-sidebar p-1" role="tablist" aria-label="学习助手模式">
           <Tab active={tab === 'exercise'} label="解题" icon={CheckCircle2} onClick={() => { setTab('exercise'); setResult(null); setResultStats(null); setMessage('') }} />
           <Tab active={tab === 'question'} label="提问" icon={MessageSquareText} onClick={() => { setTab('question'); setResult(null); setResultStats(null); setMessage('') }} />
+          <Tab active={tab === 'history'} label="历史" icon={History} onClick={() => { setTab('history'); setMessage(''); if (repositoryId !== null) void refreshHistory(repositoryId) }} />
           <Tab active={tab === 'corrections'} label="勘误" icon={FilePenLine} onClick={() => { setTab('corrections'); setMessage('') }} />
         </div>
 
-        {tab !== 'corrections' ? (
+        {tab === 'history' ? (
+          <AssistantHistory history={history} busy={historyBusy} message={historyMessage} expandedId={expandedHistoryId} language={language} repositoryId={repositoryId} onLanguage={setLanguage} onToggle={(id) => setExpandedHistoryId((current) => current === id ? null : id)} onOpenDocument={onOpenDocument} />
+        ) : tab !== 'corrections' ? (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
             <section className="rounded-2xl border border-line bg-panel p-5 shadow-soft sm:p-7">
               <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -172,15 +209,29 @@ export function AssistantView({ backend, repositories, activeDocument, aiConfig,
           </div>
         ) : <Corrections activeDocument={activeDocument} corrections={corrections} originalText={originalText} replacementText={replacementText} reason={reason} busy={busy} message={message} onOriginalText={setOriginalText} onReplacementText={setReplacementText} onReason={setReason} onCreate={createCorrection} onTransition={transition} />}
 
-        {result && tab !== 'corrections' && (
+        {result && (tab === 'exercise' || tab === 'question') && repositoryId !== null && (
           <section className="mt-6 space-y-4" aria-live="polite">
-            <div className="rounded-2xl border border-success/25 bg-panel p-5 shadow-soft sm:p-7"><div className="flex items-center justify-between gap-3"><h2 className="font-serif text-xl font-semibold text-ink">笔记依据</h2><span className="tag">{verdictLabel(result.verdict)}</span></div>{resultStats && <p className="result-stats">题图 {resultStats.images} 张 · 引用 {resultStats.citations} 条</p>}<div className="mt-4"><ContentRenderer content={result.notes_answer} /></div><CitationButtons citations={result.citations} repositoryId={repositoryId!} onOpenDocument={onOpenDocument} /></div>
-            {result.llm_supplement && <div className="rounded-2xl border border-gold/35 border-l-4 bg-gold/5 p-5 sm:p-7"><h2 className="font-serif text-xl font-semibold text-ink">模型补充</h2><p className="mt-1 text-xs font-semibold text-gold">非笔记来源，仅限 CFA 相关知识</p><div className="mt-4"><ContentRenderer content={result.llm_supplement} /></div></div>}
+            <div className="flex justify-end"><LanguageToggle language={language} onChange={setLanguage} label="当前回答语言" /></div>
+            <AnswerSections result={result} stats={resultStats} language={language} repositoryId={repositoryId} onOpenDocument={onOpenDocument} />
           </section>
         )}
       </div>
     </main>
   )
+}
+
+function LanguageToggle({ language, onChange, label }: { language: AnswerLanguage; onChange: (language: AnswerLanguage) => void; label: string }) {
+  return <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-panel p-1" role="group" aria-label={label}><Languages size={14} className="mx-1 text-muted" /><button type="button" className={`panel-tab ${language === 'zh' ? 'panel-tab-active' : ''}`} aria-pressed={language === 'zh'} onClick={() => onChange('zh')}>中文</button><button type="button" className={`panel-tab ${language === 'en' ? 'panel-tab-active' : ''}`} aria-pressed={language === 'en'} onClick={() => onChange('en')}>English</button></div>
+}
+
+function AnswerSections({ result, stats, language, repositoryId, onOpenDocument }: { result: AnswerQuestionResult; stats: { images: number; citations: number } | null; language: AnswerLanguage; repositoryId: number; onOpenDocument: (input: ReadDocumentInput) => void }) {
+  const notesAnswer = language === 'zh' ? result.notes_answer_zh || result.notes_answer : result.notes_answer
+  const supplement = language === 'zh' ? result.llm_supplement_zh ?? result.llm_supplement : result.llm_supplement
+  return <><div className="rounded-2xl border border-success/25 bg-panel p-5 shadow-soft sm:p-7"><div className="flex items-center justify-between gap-3"><h2 className="font-serif text-xl font-semibold text-ink">笔记依据</h2><span className="tag">{verdictLabel(result.verdict)}</span></div>{stats && <p className="result-stats">题图 {stats.images} 张 · 引用 {stats.citations} 条</p>}<div className="mt-4"><ContentRenderer content={notesAnswer} /></div><CitationButtons citations={result.citations} repositoryId={repositoryId} onOpenDocument={onOpenDocument} /></div>{supplement && <div className="rounded-2xl border border-gold/35 border-l-4 bg-gold/5 p-5 sm:p-7"><h2 className="font-serif text-xl font-semibold text-ink">模型补充</h2><p className="mt-1 text-xs font-semibold text-gold">非笔记来源，仅限 CFA 相关知识</p><div className="mt-4"><ContentRenderer content={supplement} /></div></div>}</>
+}
+
+function AssistantHistory({ history, busy, message, expandedId, language, repositoryId, onLanguage, onToggle, onOpenDocument }: { history: AssistantHistoryEntry[]; busy: boolean; message: string; expandedId: number | null; language: AnswerLanguage; repositoryId: number | null; onLanguage: (language: AnswerLanguage) => void; onToggle: (id: number) => void; onOpenDocument: (input: ReadDocumentInput) => void }) {
+  return <section><div className="mb-5 flex flex-col justify-between gap-3 rounded-2xl border border-line bg-panel p-4 sm:flex-row sm:items-center"><div><h2 className="font-serif text-xl font-semibold text-ink">历史问答</h2><p className="mt-1 text-xs text-muted">回答保存在 portable SQLite 中，点击引用离开后仍可回来查看。</p></div><LanguageToggle language={language} onChange={onLanguage} label="历史回答语言" /></div>{busy ? <p className="rounded-2xl border border-line bg-panel p-10 text-center text-sm text-muted" role="status">正在加载历史问答…</p> : message ? <p className="rounded-xl border border-danger/25 bg-danger/5 p-4 text-sm text-danger" role="alert">{message}</p> : history.length && repositoryId !== null ? <ol className="space-y-3">{history.map((entry) => { const expanded = expandedId === entry.id; return <li key={entry.id} className="rounded-2xl border border-line bg-panel p-5 shadow-soft"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="tag tag-muted">{entry.kind === 'exercise' ? '解题' : '提问'}</span><span className="text-[11px] text-muted">{new Date(entry.created_at).toLocaleString('zh-CN')}</span>{entry.image_count > 0 && <span className="text-[11px] text-muted">题图 {entry.image_count} 张</span>}</div><p className="mt-3 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-ink">{entry.question_text}</p></div><button type="button" className="secondary-button shrink-0" aria-expanded={expanded} onClick={() => onToggle(entry.id)}>{expanded ? '收起回答' : '查看回答'}</button></div>{expanded && <div className="mt-5 space-y-4 border-t border-line pt-5"><AnswerSections result={entry.result} stats={{ images: entry.image_count, citations: entry.result.citations.length }} language={language} repositoryId={repositoryId} onOpenDocument={onOpenDocument} /></div>}</li> })}</ol> : <p className="empty-state">暂无历史问答。完成一次解题或提问后，回答会保存在这里。</p>}</section>
 }
 
 function readImage(file: File): Promise<SelectedImage> {

@@ -235,20 +235,25 @@ pub async fn answer_question(
         let sources = database
             .retrieve_sources(input.repository_id, &input.text, 8)
             .map_err(CommandError::from)?;
-        return ai::answer_question(&input.config, input.kind, &input.text, &sources, &[])
+        let result = ai::answer_question(&input.config, input.kind, &input.text, &sources, &[])
             .await
-            .map_err(CommandError::from);
+            .map_err(CommandError::from)?;
+        database
+            .save_assistant_history(input.repository_id, input.kind, &input.text, 0, &result)
+            .map_err(CommandError::from)?;
+        return Ok(result);
     }
 
     let extracted =
         ai::extract_question_from_images(&input.config, input.kind, &input.text, &input.images)
             .await
             .map_err(CommandError::from)?;
+    let history_text = extracted.canonical_question.clone();
     let merged_text = ai::merge_extracted_question_text(&input.text, &extracted);
     let sources = database
         .retrieve_sources(input.repository_id, &merged_text, 8)
         .map_err(CommandError::from)?;
-    ai::answer_question(
+    let result = ai::answer_question(
         &input.config,
         input.kind,
         &merged_text,
@@ -256,7 +261,27 @@ pub async fn answer_question(
         &input.images,
     )
     .await
-    .map_err(CommandError::from)
+    .map_err(CommandError::from)?;
+    database
+        .save_assistant_history(
+            input.repository_id,
+            input.kind,
+            &history_text,
+            input.images.len() as u32,
+            &result,
+        )
+        .map_err(CommandError::from)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn list_assistant_history(
+    database: State<'_, Database>,
+    input: ListAssistantHistoryInput,
+) -> CommandResult<Vec<AssistantHistoryEntry>> {
+    database
+        .list_assistant_history(input.repository_id, input.limit.unwrap_or(200))
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -273,15 +298,18 @@ pub async fn generate_daily_focus(
             return Ok(cached);
         }
     }
+    let history = database
+        .list_daily_focus(input.repository_id, 365)
+        .map_err(CommandError::from)?;
     let sources = database
-        .daily_focus_sources(input.repository_id, 30)
+        .daily_focus_sources(input.repository_id, 20)
         .map_err(CommandError::from)?;
     if sources.is_empty() {
         return Err(CommandError::from(crate::error::AppError::NotFound(
             "no indexed note sources are available".into(),
         )));
     }
-    let result = ai::generate_daily_focus(&input.config, &date, &sources)
+    let result = ai::generate_daily_focus(&input.config, &date, &sources, &history)
         .await
         .map_err(CommandError::from)?;
     database

@@ -1,9 +1,9 @@
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    AddRepositoryInput, AttachmentContent, AttemptResult, ChoiceQuestion, Citation, Correction,
-    CorrectionAction, CorrectionState, CreateCorrectionInput, CreateQuestionInput,
-    DailyFocusResult, DocumentContent, DocumentSummary, IndexReport, NotesSource, QuizStats,
-    Repository, SearchHit, SearchInput,
+    AddRepositoryInput, AnswerQuestionResult, AssistantHistoryEntry, AssistantRequestKind,
+    AttachmentContent, AttemptResult, ChoiceQuestion, Citation, Correction, CorrectionAction,
+    CorrectionState, CreateCorrectionInput, CreateQuestionInput, DailyFocusResult, DocumentContent,
+    DocumentSummary, IndexReport, NotesSource, QuizStats, Repository, SearchHit, SearchInput,
 };
 use crate::path_safety::{canonical_repository, display_path, relative_slash_path};
 use crate::state_machine;
@@ -442,33 +442,123 @@ impl Database {
         Ok(sources)
     }
 
+    pub fn save_assistant_history(
+        &self,
+        repository_id: i64,
+        kind: AssistantRequestKind,
+        question_text: &str,
+        image_count: u32,
+        result: &AnswerQuestionResult,
+    ) -> AppResult<AssistantHistoryEntry> {
+        self.repository(repository_id)?;
+        let question_text = question_text.trim();
+        if question_text.is_empty() {
+            return Err(AppError::InvalidInput(
+                "assistant history question cannot be empty".into(),
+            ));
+        }
+        let kind_value = match kind {
+            AssistantRequestKind::Question => "question",
+            AssistantRequestKind::Exercise => "exercise",
+        };
+        let created_at = now_timestamp()?;
+        let connection = self.lock()?;
+        connection.execute(
+            "INSERT INTO assistant_history (repository_id, kind, question_text, image_count, result_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                repository_id,
+                kind_value,
+                question_text,
+                i64::from(image_count),
+                serde_json::to_string(result)?,
+                created_at,
+            ],
+        )?;
+        Ok(AssistantHistoryEntry {
+            id: connection.last_insert_rowid(),
+            repository_id,
+            kind,
+            question_text: question_text.to_string(),
+            image_count,
+            result: result.clone(),
+            created_at,
+        })
+    }
+
+    pub fn list_assistant_history(
+        &self,
+        repository_id: i64,
+        limit: u32,
+    ) -> AppResult<Vec<AssistantHistoryEntry>> {
+        self.repository(repository_id)?;
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, repository_id, kind, question_text, image_count, result_json, created_at
+             FROM assistant_history WHERE repository_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2",
+        )?;
+        let entries = statement
+            .query_map(
+                params![repository_id, i64::from(limit.clamp(1, 500))],
+                assistant_history_from_row,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(entries)
+    }
+
     pub fn daily_focus_sources(
         &self,
         repository_id: i64,
         limit: u32,
     ) -> AppResult<Vec<NotesSource>> {
-        self.repository(repository_id)?;
+        let history = self.list_daily_focus(repository_id, 365)?;
+        let mut last_used_by_path = HashMap::new();
+        for result in &history {
+            for item in &result.items {
+                for citation in &item.citations {
+                    last_used_by_path
+                        .entry(citation.path.clone())
+                        .and_modify(|date: &mut String| {
+                            if result.date > *date {
+                                *date = result.date.clone();
+                            }
+                        })
+                        .or_insert_with(|| result.date.clone());
+                }
+            }
+        }
+
         let connection = self.lock()?;
         let mut statement = connection.prepare(
-            "SELECT relative_path, title, content FROM documents WHERE repository_id = ?1 ORDER BY relative_path LIMIT ?2",
+            "SELECT relative_path, title, substr(content, 1, 1200) FROM documents WHERE repository_id = ?1 ORDER BY relative_path",
         )?;
-        let sources = statement
-            .query_map(
-                params![repository_id, i64::from(limit.clamp(1, 50))],
-                |row| {
-                    let title: String = row.get(1)?;
-                    let content: String = row.get(2)?;
-                    Ok(NotesSource {
-                        citation: Citation {
-                            path: row.get(0)?,
-                            heading: Some(title),
-                            block_id: None,
-                        },
-                        content: truncate_chars(&content, 2_000),
-                    })
-                },
-            )?
+        let mut sources = statement
+            .query_map(params![repository_id], |row| {
+                let title: String = row.get(1)?;
+                Ok(NotesSource {
+                    citation: Citation {
+                        path: row.get(0)?,
+                        heading: Some(title),
+                        block_id: None,
+                    },
+                    content: row.get(2)?,
+                })
+            })?
             .collect::<Result<Vec<_>, _>>()?;
+        sources.sort_by(|left, right| {
+            match (
+                last_used_by_path.get(&left.citation.path),
+                last_used_by_path.get(&right.citation.path),
+            ) {
+                (None, None) => left.citation.path.cmp(&right.citation.path),
+                (None, Some(_)) => std::cmp::Ordering::Less,
+                (Some(_), None) => std::cmp::Ordering::Greater,
+                (Some(left_date), Some(right_date)) => left_date
+                    .cmp(right_date)
+                    .then_with(|| left.citation.path.cmp(&right.citation.path)),
+            }
+        });
+        sources.truncate(limit.clamp(1, 50) as usize);
         Ok(sources)
     }
 
@@ -959,6 +1049,40 @@ fn repository_from_row(row: &Row<'_>) -> rusqlite::Result<Repository> {
     })
 }
 
+fn assistant_history_from_row(row: &Row<'_>) -> rusqlite::Result<AssistantHistoryEntry> {
+    let kind: String = row.get(2)?;
+    let image_count: i64 = row.get(4)?;
+    let result_json: String = row.get(5)?;
+    Ok(AssistantHistoryEntry {
+        id: row.get(0)?,
+        repository_id: row.get(1)?,
+        kind: match kind.as_str() {
+            "question" => AssistantRequestKind::Question,
+            "exercise" => AssistantRequestKind::Exercise,
+            _ => {
+                return Err(rusqlite::Error::FromSqlConversionFailure(
+                    2,
+                    rusqlite::types::Type::Text,
+                    Box::new(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("invalid assistant history kind: {kind}"),
+                    )),
+                ));
+            }
+        },
+        question_text: row.get(3)?,
+        image_count: u32::try_from(image_count).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                4,
+                rusqlite::types::Type::Integer,
+                Box::new(error),
+            )
+        })?,
+        result: json_from_sql(&result_json)?,
+        created_at: row.get(6)?,
+    })
+}
+
 fn correction_from_row(row: &Row<'_>) -> rusqlite::Result<Correction> {
     let citation_json: String = row.get(2)?;
     let state: String = row.get(6)?;
@@ -1169,6 +1293,17 @@ CREATE TABLE IF NOT EXISTS daily_focus (
     created_at INTEGER NOT NULL,
     UNIQUE(repository_id, date)
 );
+CREATE TABLE IF NOT EXISTS assistant_history (
+    id INTEGER PRIMARY KEY,
+    repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('question', 'exercise')),
+    question_text TEXT NOT NULL,
+    image_count INTEGER NOT NULL,
+    result_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assistant_history_repository_created
+ON assistant_history(repository_id, created_at DESC, id DESC);
 "#;
 
 const CORRECTIONS_SCHEMA: &str = r#"

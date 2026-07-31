@@ -260,8 +260,25 @@ export interface AnswerQuestionInput {
 export interface AnswerQuestionResult {
   verdict: 'notes_supported' | 'notes_insufficient' | 'mixed'
   notes_answer: string
+  notes_answer_zh: string
   llm_supplement: string | null
+  llm_supplement_zh: string | null
   citations: Citation[]
+}
+
+export interface ListAssistantHistoryInput {
+  repository_id: number
+  limit: number | null
+}
+
+export interface AssistantHistoryEntry {
+  id: number
+  repository_id: number
+  kind: AssistantRequestKind
+  question_text: string
+  image_count: number
+  result: AnswerQuestionResult
+  created_at: number
 }
 
 export interface GenerateDailyFocusInput {
@@ -273,6 +290,8 @@ export interface GenerateDailyFocusInput {
 export interface DailyFocusItem {
   title: string
   summary: string
+  title_zh: string
+  summary_zh: string
   citations: Citation[]
 }
 
@@ -325,6 +344,7 @@ export interface Backend {
   generateNotes(input: GenerateNotesInput): Promise<GeneratedNote>
   verifyAnswer(input: VerifyAnswerInput): Promise<VerificationResult>
   answerQuestion(input: AnswerQuestionInput): Promise<AnswerQuestionResult>
+  listAssistantHistory(input: ListAssistantHistoryInput): Promise<AssistantHistoryEntry[]>
   generateDailyFocus(input: GenerateDailyFocusInput): Promise<DailyFocusResult>
   listDailyFocusHistory(input: ListDailyFocusHistoryInput): Promise<DailyFocusResult[]>
 }

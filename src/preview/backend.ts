@@ -1,5 +1,6 @@
 import type {
   ApiKeyStatus,
+  AssistantHistoryEntry,
   AttachmentContent,
   Backend,
   Correction,
@@ -119,9 +120,11 @@ export function createPreviewBackend(): Backend {
   let apiKeyConfigured = false
   let dailyHistory: DailyFocusResult[] = [{
     date: '2026-07-28',
-    items: [{ title: '历史重点：久期', summary: '久期衡量债券价格对收益率变化的一阶敏感度。', citations: [citation] }],
+    items: [{ title: 'Historical focus: duration', summary: 'Duration measures the first-order sensitivity of a bond price to a change in yield.', title_zh: '历史重点：duration', summary_zh: 'duration 衡量债券价格对 yield 变化的一阶敏感度。', citations: [citation] }],
   }]
+  let assistantHistory: AssistantHistoryEntry[] = []
   let nextId = 2
+  let nextAssistantHistoryId = 1
 
   const transition = (state: CorrectionState, action: CorrectionAction): CorrectionState => {
     const transitions: Partial<Record<CorrectionState, Partial<Record<CorrectionAction, CorrectionState>>>> = {
@@ -201,18 +204,35 @@ export function createPreviewBackend(): Backend {
       verdict: input.answer.trim() ? 'preview_review' : 'missing_answer',
       citations: input.sources.map((source) => source.citation),
     }),
-    answerQuestion: async (input) => ({
-      verdict: 'mixed',
-      notes_answer: `笔记依据：${input.text} 可先从货币时间价值与复利频率匹配的规则分析。`,
-      llm_supplement: '模型补充（非笔记来源）：作答时还应检查题目给出的计息频率与报价口径。',
-      citations: [citation],
-    }),
+    answerQuestion: async (input) => {
+      const result = {
+        verdict: 'mixed' as const,
+        notes_answer: `Start by matching the interest-rate frequency to the cash-flow periods for ${input.text || 'the image question'}. Then identify the relevant timeline, apply the appropriate compounding or discounting relationship, and verify that the units are consistent before drawing the conclusion.`,
+        notes_answer_zh: `首先为 ${input.text || '图片题目'} 匹配 interest-rate frequency 与 cash-flow periods。然后确认 timeline，应用相应的 compounding 或 discounting 关系，并在得出结论前检查 units 是否一致。`,
+        llm_supplement: 'Model supplement: also check whether the quoted rate is nominal or effective and whether the question uses beginning-of-period or end-of-period cash flows.',
+        llm_supplement_zh: '模型补充：还应检查 quoted rate 是 nominal 还是 effective，以及题目使用 beginning-of-period 还是 end-of-period cash flows。',
+        citations: [citation],
+      }
+      assistantHistory = [{
+        id: nextAssistantHistoryId++,
+        repository_id: input.repository_id,
+        kind: input.kind,
+        question_text: input.text || 'Image question',
+        image_count: input.images.length,
+        result,
+        created_at: now * 1000,
+      }, ...assistantHistory]
+      return result
+    },
+    listAssistantHistory: async ({ repository_id, limit }) => assistantHistory.filter((entry) => entry.repository_id === repository_id).slice(0, limit ?? assistantHistory.length),
     generateDailyFocus: async () => {
       const result = {
         date: '2026-07-29',
         items: Array.from({ length: 10 }, (_, index) => ({
-          title: `每日重点 ${index + 1}`,
-          summary: '匹配利率频率与现金流期间，并区分笔记依据和模型外部知识。',
+          title: `Daily focus ${index + 1}`,
+          summary: 'Match the interest-rate frequency to the cash-flow periods and distinguish note-grounded evidence from model knowledge.',
+          title_zh: `每日重点 ${index + 1}`,
+          summary_zh: '匹配 interest-rate frequency 与 cash-flow periods，并区分笔记依据和模型知识。',
           citations: [citation],
         })),
       }

@@ -4,6 +4,7 @@ import type {
   AiConnectionTestResult,
   AnswerQuestionInput,
   AnswerQuestionResult,
+  AssistantHistoryEntry,
   ApiKeyStatus,
   AttachmentContent,
   Backend,
@@ -19,6 +20,7 @@ import type {
   GitSyncInput,
   GitSyncOutcome,
   IndexReport,
+  ListAssistantHistoryInput,
   ListCorrectionsInput,
   ListDailyFocusHistoryInput,
   LoadAttachmentInput,
@@ -99,6 +101,7 @@ export function createTauriBackend(invoke: InvokeFn = tauriInvoke): Backend {
     generateNotes: (input: GenerateNotesInput) => withInput<GeneratedNote>('generate_notes', input),
     verifyAnswer: (input: VerifyAnswerInput) => withInput<VerificationResult>('verify_answer', input),
     answerQuestion: (input: AnswerQuestionInput) => withInput<AnswerQuestionResult>('answer_question', input),
+    listAssistantHistory: (input: ListAssistantHistoryInput) => withInput<AssistantHistoryEntry[]>('list_assistant_history', input),
     generateDailyFocus: (input: GenerateDailyFocusInput) => withInput<DailyFocusResult>('generate_daily_focus', input),
     listDailyFocusHistory: (input: ListDailyFocusHistoryInput) => withInput<DailyFocusResult[]>('list_daily_focus_history', input),
   }

@@ -90,14 +90,14 @@ describe('daily history', () => {
     await openView(user, '每日重点')
 
     await user.click(screen.getByRole('tab', { name: '历史' }))
-    expect(await screen.findByText('历史重点：久期')).toBeInTheDocument()
+    expect(await screen.findByText('历史重点：duration')).toBeInTheDocument()
     expect(listHistory).toHaveBeenCalledWith({ repository_id: 1, limit: 365 })
 
     await user.type(screen.getByRole('searchbox', { name: '搜索历史重点' }), '不存在')
     expect(screen.getByText('没有匹配的历史重点。')).toBeInTheDocument()
     await user.clear(screen.getByRole('searchbox', { name: '搜索历史重点' }))
     await user.selectOptions(screen.getByLabelText('历史日期'), '2026-07-28')
-    expect(screen.getByText('历史重点：久期')).toBeInTheDocument()
+    expect(screen.getByText('历史重点：duration')).toBeInTheDocument()
   })
 
   it('refreshes history after generating today focus', async () => {
@@ -118,7 +118,7 @@ describe('daily history', () => {
     await openView(user, '每日重点')
 
     await user.click(screen.getByRole('tab', { name: '历史' }))
-    expect(await screen.findByText('历史重点：久期')).toBeInTheDocument()
+    expect(await screen.findByText('历史重点：duration')).toBeInTheDocument()
     expect(screen.getByText('当前 1 条 / 共 1 条')).toBeInTheDocument()
     expect(screen.getByRole('option', { name: '2026-07-28 · 1 条' })).toBeInTheDocument()
 

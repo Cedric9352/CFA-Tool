@@ -8,7 +8,7 @@ CFA Tool 0.1.0 - macOS Apple Silicon portable build
 4. 在应用左侧添加本地 notes 仓库并执行“索引”。发行包不包含任何 notes；若本目录存在 notes 文件夹，应用会将它作为建议路径。
 
 Portable 数据目录
-- portable.flag 启用便携模式；SQLite 索引、仓库注册、勘误和刷题记录写入本目录的 data/cfa-tool.sqlite3，不会写入 CFA Tool.app 内。
+- portable.flag 启用便携模式；SQLite 索引、仓库注册、学习助手问答历史、每日重点、勘误和刷题记录写入本目录的 data/cfa-tool.sqlite3，不会写入 CFA Tool.app 内。
 - 复制整个目录可携带 SQLite 数据。界面与 AI 非敏感偏好仍由当前 macOS 用户的 WebView 应用存储管理。
 - OpenAI-compatible API Key 仅保存在当前 macOS 用户的 Keychain，不写入 SQLite、notes 或本目录，因此不会随 portable 目录复制。
 

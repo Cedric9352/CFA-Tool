@@ -412,8 +412,29 @@ pub struct AnswerQuestionInput {
 pub struct AnswerQuestionResult {
     pub verdict: String,
     pub notes_answer: String,
+    #[serde(default)]
+    pub notes_answer_zh: String,
     pub llm_supplement: Option<String>,
+    #[serde(default)]
+    pub llm_supplement_zh: Option<String>,
     pub citations: Vec<Citation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ListAssistantHistoryInput {
+    pub repository_id: i64,
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AssistantHistoryEntry {
+    pub id: i64,
+    pub repository_id: i64,
+    pub kind: AssistantRequestKind,
+    pub question_text: String,
+    pub image_count: u32,
+    pub result: AnswerQuestionResult,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -435,6 +456,10 @@ pub struct ListDailyFocusHistoryInput {
 pub struct DailyFocusItem {
     pub title: String,
     pub summary: String,
+    #[serde(default)]
+    pub title_zh: String,
+    #[serde(default)]
+    pub summary_zh: String,
     pub citations: Vec<Citation>,
 }
 
