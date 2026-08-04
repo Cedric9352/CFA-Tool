@@ -24,14 +24,15 @@ describe('ContentRenderer', () => {
     expect(container.querySelector('h2 > p')).toBeNull()
   })
 
-  it('repairs prose incorrectly wrapped in assistant math delimiters', () => {
+  it('repairs malformed assistant prose, percentages, currency math, and boxes', () => {
     expect(normalizeAssistantMarkdownMath("Use $current year's dividend per share$ and $free cash flow$.")).toBe("Use current year's dividend per share and free cash flow.")
     expect(normalizeAssistantMarkdownMath('Keep $D_1$, $R^2$, and $V_E-P=(V-P)+(V_E-V)$ as formulas.')).toBe('Keep $D_1$, $R^2$, and $V_E-P=(V-P)+(V_E-V)$ as formulas.')
+    expect(normalizeAssistantMarkdownMath('Previous DPS = $2.00 \\times 30% = $0.60$.')).toBe('Previous DPS = $2.00 \\times 30\\% = 0.60$.')
+    expect(normalizeAssistantMarkdownMath('结论：预期增加额为每股 \\boxed{\\0.10}$。')).toBe('结论：预期增加额为每股 **0.10**。')
 
-    const { container } = render(<ContentRenderer repairProseMath content={"Use $current year's dividend per share$, denoted by $D_1$."} />)
-    expect(container).toHaveTextContent("current year's dividend per share")
+    const { container } = render(<ContentRenderer repairProseMath content={'Previous DPS = $2.00 \\times 30% = $0.60$.'} />)
     expect(container.querySelectorAll('.katex')).toHaveLength(1)
-    expect(container.querySelector('.katex msub')).not.toBeNull()
+    expect(container.querySelector('.katex')).toHaveTextContent('2.00×30%=0.60')
   })
 
   it('allows only the six CFA marker classes while sanitizing unsafe HTML', () => {

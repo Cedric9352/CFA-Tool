@@ -15,7 +15,34 @@ function isLikelyProseMath(fragment: string) {
     .length === 0
 }
 
+function readableBoxContent(content: string) {
+  const readable = content
+    .replace(/\\\$/g, 'USD ')
+    .replace(/\\(?=\d)/g, '')
+    .trim()
+  return `**${readable}**`
+}
+
+function repairMalformedBoxes(content: string) {
+  return content
+    .replace(/(^|[^$])\\boxed\{([^{}\n]+)\}\$(?!\$)/g, (_match, prefix: string, boxed: string) => `${prefix}${readableBoxContent(boxed)}`)
+    .replace(/(^|[^\\])\$(?!\$)\\boxed\{([^{}\n]+)\}(?!\$)/g, (_match, prefix: string, boxed: string) => `${prefix}${readableBoxContent(boxed)}`)
+    .replace(/(^|[^$])\\boxed\{([^{}\n]+)\}/g, (_match, prefix: string, boxed: string) => `${prefix}${readableBoxContent(boxed)}`)
+}
+
+function repairCurrencyDollarInsideMath(content: string) {
+  return content.replace(
+    /(?<!\\)\$([^$\n]*?=\s*)(?<!\\)\$(\d[\d,]*(?:\.\d+)?)(?<!\\)\$?/g,
+    (_match, formula: string, amount: string) => `$${formula}${amount}$`,
+  )
+}
+
+function normalizeMathFragment(fragment: string) {
+  return fragment.replace(/(^|[^\\])%/g, '$1\\%')
+}
+
 export function normalizeAssistantMarkdownMath(content: string) {
+  content = repairCurrencyDollarInsideMath(repairMalformedBoxes(content))
   let markdown = ''
   let cursor = 0
   let copiedUntil = 0
@@ -40,9 +67,11 @@ export function normalizeAssistantMarkdownMath(content: string) {
     if (closing >= content.length) break
 
     const fragment = content.slice(contentStart, closing)
-    if (isLikelyProseMath(fragment)) {
+    const prose = isLikelyProseMath(fragment)
+    const normalized = prose ? fragment : normalizeMathFragment(fragment)
+    if (prose || normalized !== fragment) {
       markdown += content.slice(copiedUntil, cursor)
-      markdown += fragment
+      markdown += prose ? normalized : `${'$'.repeat(delimiterLength)}${normalized}${'$'.repeat(delimiterLength)}`
       copiedUntil = closing + delimiterLength
     }
     cursor = closing + delimiterLength
