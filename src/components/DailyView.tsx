@@ -2,7 +2,7 @@ import { CalendarDays, Languages, RefreshCw, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../lib/tauri'
 import type { AiConfig, Backend, Citation, DailyFocusItem, DailyFocusResult, ReadDocumentInput, Repository } from '../types'
-import { ContentRenderer } from './ContentRenderer'
+import { ContentRenderer, InlineContentRenderer } from './ContentRenderer'
 
 interface DailyViewProps {
   backend: Backend
@@ -28,6 +28,7 @@ export function DailyView({ backend, repositories, aiConfig, apiKeyConfigured, o
   const [historyBusy, setHistoryBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [historyMessage, setHistoryMessage] = useState('')
+  const [localDate, setLocalDate] = useState(() => localDateKey())
   const historyRequest = useRef(0)
   const generateRequest = useRef(0)
 
@@ -76,12 +77,17 @@ export function DailyView({ backend, repositories, aiConfig, apiKeyConfigured, o
   }, [backend, repositoryId])
 
   useEffect(() => {
+    const timer = window.setInterval(() => setLocalDate(localDateKey()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
     setFocus(null)
     generateRequest.current += 1
     if (repositoryId !== null && apiKeyConfigured) void generate(false)
-    // generate is deliberately tied to the selected repository/configuration.
+    // generate is deliberately tied to the selected repository/configuration and local date.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repositoryId, apiKeyConfigured, aiConfig.base_url, aiConfig.model, aiConfig.reasoning_effort])
+  }, [repositoryId, apiKeyConfigured, aiConfig.base_url, aiConfig.model, aiConfig.reasoning_effort, localDate])
 
   const historyItems = useMemo(() => {
     const query = search.trim().toLocaleLowerCase()
@@ -121,7 +127,7 @@ export function DailyView({ backend, repositories, aiConfig, apiKeyConfigured, o
               <label className="relative"><span className="sr-only">搜索历史重点</span><Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" /><input type="search" className="form-control w-full pl-9" aria-label="搜索历史重点" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索日期、标题或摘要" /></label>
               {!historyBusy && !historyMessage && <p className="text-xs text-muted sm:col-span-2" role="status">当前 {historyItems.length} 条 / 共 {totalHistoryItems} 条</p>}
             </div>
-            {historyBusy ? <p className="rounded-2xl border border-line bg-panel p-10 text-center text-sm text-muted" role="status">正在加载历史记录…</p> : historyMessage ? <p className="rounded-xl border border-danger/25 bg-danger/5 p-4 text-sm text-danger" role="alert">{historyMessage}</p> : historyItems.length ? <ol className="grid gap-4 md:grid-cols-2">{historyItems.map((item, index) => <li key={`${item.date}:${item.title}:${index}`} className="rounded-2xl border border-line bg-panel p-5 shadow-soft"><p className="text-[11px] text-muted">{item.date}</p><h2 className="mt-1 font-serif text-lg font-semibold text-ink">{focusTitle(item, language)}</h2><div className="daily-focus-summary"><ContentRenderer content={focusSummary(item, language)} /></div><CitationButtons citations={item.citations} repositoryId={repositoryId!} onOpenDocument={onOpenDocument} /></li>)}</ol> : <p className="empty-state">{history.length ? '没有匹配的历史重点。' : '暂无历史重点，请先生成今日重点。'}</p>}
+            {historyBusy ? <p className="rounded-2xl border border-line bg-panel p-10 text-center text-sm text-muted" role="status">正在加载历史记录…</p> : historyMessage ? <p className="rounded-xl border border-danger/25 bg-danger/5 p-4 text-sm text-danger" role="alert">{historyMessage}</p> : historyItems.length ? <ol className="grid gap-4 md:grid-cols-2">{historyItems.map((item, index) => <li key={`${item.date}:${item.title}:${index}`} className="rounded-2xl border border-line bg-panel p-5 shadow-soft"><p className="text-[11px] text-muted">{item.date}</p><h2 className="mt-1 font-serif text-lg font-semibold text-ink"><InlineContentRenderer content={focusTitle(item, language)} /></h2><div className="daily-focus-summary"><ContentRenderer content={focusSummary(item, language)} /></div><CitationButtons citations={item.citations} repositoryId={repositoryId!} onOpenDocument={onOpenDocument} /></li>)}</ol> : <p className="empty-state">{history.length ? '没有匹配的历史重点。' : '暂无历史重点，请先生成今日重点。'}</p>}
           </section>
         )}
       </div>
@@ -129,9 +135,10 @@ export function DailyView({ backend, repositories, aiConfig, apiKeyConfigured, o
   )
 }
 
+function localDateKey(date = new Date()) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
 function LanguageToggle({ language, onChange }: { language: FocusLanguage; onChange: (language: FocusLanguage) => void }) { return <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-panel p-1" role="group" aria-label="每日重点语言"><Languages size={14} className="mx-1 text-muted" /><button type="button" className={`panel-tab ${language === 'zh' ? 'panel-tab-active' : ''}`} aria-pressed={language === 'zh'} onClick={() => onChange('zh')}>中文</button><button type="button" className={`panel-tab ${language === 'en' ? 'panel-tab-active' : ''}`} aria-pressed={language === 'en'} onClick={() => onChange('en')}>English</button></div> }
 function focusTitle(item: DailyFocusItem, language: FocusLanguage) { return language === 'zh' ? item.title_zh || item.title : item.title }
 function focusSummary(item: DailyFocusItem, language: FocusLanguage) { return language === 'zh' ? item.summary_zh || item.summary : item.summary }
-function FocusList({ focus, language, repositoryId, onOpenDocument }: { focus: DailyFocusResult; language: FocusLanguage; repositoryId: number; onOpenDocument: (input: ReadDocumentInput) => void }) { return <><div className="mb-5 flex items-center justify-between"><p className="text-xs text-muted">日期：{focus.date}</p><span className="tag">全科 {focus.items.length} 条</span></div><ol className="grid gap-4 md:grid-cols-2">{focus.items.map((item, index) => <li key={`${item.title}:${index}`} className="rounded-2xl border border-line bg-panel p-5 shadow-soft"><div className="flex items-start gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-lg bg-ink font-mono text-xs text-paper">{index + 1}</span><div><h2 className="font-serif text-lg font-semibold text-ink">{focusTitle(item, language)}</h2><div className="daily-focus-summary"><ContentRenderer content={focusSummary(item, language)} /></div><CitationButtons citations={item.citations} repositoryId={repositoryId} onOpenDocument={onOpenDocument} /></div></div></li>)}</ol></> }
+function FocusList({ focus, language, repositoryId, onOpenDocument }: { focus: DailyFocusResult; language: FocusLanguage; repositoryId: number; onOpenDocument: (input: ReadDocumentInput) => void }) { return <><div className="mb-5 flex items-center justify-between"><p className="text-xs text-muted">日期：{focus.date}</p><span className="tag">全科 {focus.items.length} 条</span></div><ol className="grid gap-4 md:grid-cols-2">{focus.items.map((item, index) => <li key={`${item.title}:${index}`} className="rounded-2xl border border-line bg-panel p-5 shadow-soft"><div className="flex items-start gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-lg bg-ink font-mono text-xs text-paper">{index + 1}</span><div><h2 className="font-serif text-lg font-semibold text-ink"><InlineContentRenderer content={focusTitle(item, language)} /></h2><div className="daily-focus-summary"><ContentRenderer content={focusSummary(item, language)} /></div><CitationButtons citations={item.citations} repositoryId={repositoryId} onOpenDocument={onOpenDocument} /></div></div></li>)}</ol></> }
 function citationLabel(citation: Citation) { return `${citation.path}${citation.heading ? `#${citation.heading}` : ''}${citation.block_id ? `^${citation.block_id}` : ''}` }
 function CitationButtons({ citations, repositoryId, onOpenDocument }: { citations: Citation[]; repositoryId: number; onOpenDocument: (input: ReadDocumentInput) => void }) { if (!citations.length) return null; return <div className="mt-4 flex flex-wrap gap-1.5">{citations.map((citation, index) => <button key={`${citationLabel(citation)}:${index}`} type="button" className="prompt-chip max-w-full overflow-hidden text-ellipsis" onClick={() => onOpenDocument({ repository_id: repositoryId, relative_path: citation.path })}>来源：{citationLabel(citation)}</button>)}</div> }

@@ -564,7 +564,7 @@ impl Database {
 
     pub fn current_date(&self) -> AppResult<String> {
         let connection = self.lock()?;
-        Ok(connection.query_row("SELECT date('now')", [], |row| row.get(0))?)
+        Ok(connection.query_row("SELECT date('now', 'localtime')", [], |row| row.get(0))?)
     }
 
     pub fn get_daily_focus(

@@ -106,6 +106,18 @@ function EmbeddedImage({ backend, repositoryId, documentPath, embed }: { backend
   return <img className="obsidian-image" src={attachment.src} alt={embed.alias && !width ? embed.alias : embed.target.path} width={width} loading="lazy" />
 }
 
+export function InlineContentRenderer({ content }: { content: string }) {
+  return (
+    <Markdown
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
+      components={{ p: ({ children }) => <>{children}</> }}
+    >
+      {content}
+    </Markdown>
+  )
+}
+
 export function ContentRenderer({ content, parsed, backend, repositoryId, documentPath }: ContentRendererProps) {
   const markdown = parsed ? extensionMarkdown(parsed) : content
   return (

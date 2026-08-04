@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { createPreviewBackend } from '../preview/backend'
 import type { ParsedMarkdown } from '../types'
-import { ContentRenderer } from './ContentRenderer'
+import { ContentRenderer, InlineContentRenderer } from './ContentRenderer'
 
 describe('ContentRenderer', () => {
   it('renders GFM tables and KaTeX from markdown', () => {
@@ -15,6 +15,12 @@ describe('ContentRenderer', () => {
     const { container } = render(<ContentRenderer content={'$V_E-P=(V-P)+(V_E-V)$'} />)
     expect(container.querySelector('.katex msub')).not.toBeNull()
     expect(container.querySelector('.katex msup')).toBeNull()
+  })
+
+  it('renders inline math in daily focus titles', () => {
+    const { container } = render(<h2><InlineContentRenderer content={'Adjusted $R^2$ for model selection'} /></h2>)
+    expect(container.querySelector('.katex msup')).not.toBeNull()
+    expect(container.querySelector('h2 > p')).toBeNull()
   })
 
   it('allows only the six CFA marker classes while sanitizing unsafe HTML', () => {
