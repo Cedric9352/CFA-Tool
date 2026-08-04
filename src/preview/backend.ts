@@ -162,7 +162,7 @@ export function createPreviewBackend(): Backend {
     },
     parseMarkdown: async ({ markdown }): Promise<ParsedMarkdown> => parsePreviewMarkdown(markdown),
     gitStatus: async (): Promise<GitStatusResult> => ({ dirty: false, entries: [] }),
-    gitSync: async () => ({ status: 'fast_forwarded', ahead: 0, behind: 1, detail: 'Browser preview fixture: fast-forwarded one commit' }),
+    gitSync: async () => ({ status: 'synced', ahead: 0, behind: 1, detail: 'Browser preview fixture: synchronized to the remote branch' }),
     loadAttachment: async ({ target }): Promise<AttachmentContent> => ({
       repository_id: 1,
       relative_path: `assets/${target}`,
@@ -192,6 +192,8 @@ export function createPreviewBackend(): Backend {
       return { configured: false }
     },
     apiKeyStatus: async (): Promise<ApiKeyStatus> => ({ configured: apiKeyConfigured }),
+    closeBehaviorStatus: async () => ({ behavior: 'quit' }),
+    setCloseBehavior: async ({ behavior }) => ({ behavior }),
     testAiConnection: async ({ config }) => ({ model: config.model, latency_ms: 42, detail: 'Browser preview fixture connection succeeded.' }),
     generateNotes: async (input): Promise<GeneratedNote> => ({
       title: `${input.topic} — preview note`,

@@ -21,7 +21,7 @@ describe('LibrarySidebar manual synchronization and directory browsing', () => {
 
     expect(status).not.toHaveBeenCalled()
     expect(sync).not.toHaveBeenCalled()
-    expect(screen.getByText('仅在点击同步时检查远程更新')).toBeInTheDocument()
+    expect(screen.getByText('仅在点击同步时以远程分支内容为准')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /CFA L2/ })).toBeInTheDocument()
     expect(listDocuments).toHaveBeenCalledWith({ repository_id: 1 })
   })
@@ -61,7 +61,7 @@ describe('LibrarySidebar manual synchronization and directory browsing', () => {
     expect(index).not.toHaveBeenCalled()
   })
 
-  it('rebuilds the index, refreshes the tree, and displays the commit count', async () => {
+  it('rebuilds the index and refreshes the tree after mirroring the remote', async () => {
     const user = userEvent.setup()
     const backend = createPreviewBackend()
     const index = vi.spyOn(backend, 'indexRepository')
@@ -72,9 +72,22 @@ describe('LibrarySidebar manual synchronization and directory browsing', () => {
 
     await user.click(screen.getByRole('button', { name: '同步' }))
 
-    expect(await screen.findByText('已更新 1 个提交并重建索引')).toBeInTheDocument()
+    expect(await screen.findByText('已同步远程内容并重建索引')).toBeInTheDocument()
     await waitFor(() => expect(index).toHaveBeenCalledWith({ repository_id: 1 }))
     expect(listDocuments).toHaveBeenCalledWith({ repository_id: 1 })
+  })
+
+  it('refuses to mirror a repository with local changes', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    backend.gitSync = vi.fn().mockResolvedValue({ status: 'dirty', ahead: 0, behind: 0, detail: 'working tree has local changes' })
+    const index = vi.spyOn(backend, 'indexRepository')
+    renderSidebar(backend)
+
+    await user.click(screen.getByRole('button', { name: '同步' }))
+
+    expect(await screen.findByText('检测到本地修改，未执行同步')).toBeInTheDocument()
+    expect(index).not.toHaveBeenCalled()
   })
 
   it('announces synchronization failures', async () => {

@@ -109,6 +109,30 @@ describe('App bootstrap and library', () => {
     expect(screen.getByText(/Match the/)).toBeInTheDocument()
   })
 
+  it('keeps citation targets unique after an ordinary document open', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await screen.findByText('CFA Notes (preview)')
+
+    const searchbox = screen.getByRole('searchbox', { name: '搜索已索引笔记' })
+    await user.type(searchbox, 'present')
+    await user.click(screen.getByRole('button', { name: '搜索' }))
+    await user.click(await screen.findByRole('button', { name: /Time Value of Money/ }))
+
+    const blockAnchor = await screen.findByLabelText('块锚点 frequency-rule')
+    await waitFor(() => expect(blockAnchor).toHaveClass('citation-target-flash'))
+    blockAnchor.classList.remove('citation-target-flash')
+
+    await user.clear(searchbox)
+    await user.click(await screen.findByRole('button', { name: 'Time Value of Money' }))
+    await user.type(searchbox, 'present')
+    await user.click(screen.getByRole('button', { name: '搜索' }))
+    await user.click(await screen.findByRole('button', { name: /Time Value of Money/ }))
+
+    const refreshedBlockAnchor = await screen.findByLabelText('块锚点 frequency-rule')
+    await waitFor(() => expect(refreshedBlockAnchor).toHaveClass('citation-target-flash'))
+  })
+
   it('syncs, indexes, and refreshes the active search', async () => {
     const user = userEvent.setup()
     const backend = createPreviewBackend()
@@ -124,7 +148,7 @@ describe('App bootstrap and library', () => {
 
     await user.click(screen.getByRole('button', { name: /同步/ }))
 
-    await waitFor(() => expect(sync).toHaveBeenCalledWith({ repository_id: 1, remote: null, branch: null, fast_forward: true }))
+    await waitFor(() => expect(sync).toHaveBeenCalledWith({ repository_id: 1, remote: null, branch: null }))
     expect(index).toHaveBeenCalledWith({ repository_id: 1 })
     expect(search).toHaveBeenCalledWith({ repository_id: 1, query: 'present', limit: 50 })
   })
@@ -223,6 +247,7 @@ describe('App feature workflows', () => {
     const user = userEvent.setup()
     const backend = createPreviewBackend()
     const saveApiKey = vi.spyOn(backend, 'saveApiKey')
+    const setCloseBehavior = vi.spyOn(backend, 'setCloseBehavior')
     renderApp(backend)
     await screen.findByText('CFA Notes (preview)')
     await user.click(screen.getByRole('button', { name: '设置' }))
@@ -230,9 +255,12 @@ describe('App feature workflows', () => {
     await user.clear(screen.getByLabelText('AI 模型'))
     await user.type(screen.getByLabelText('AI 模型'), 'cfa-local')
     await user.click(screen.getByRole('switch', { name: '启动时打开上次阅读' }))
+    await user.selectOptions(screen.getByLabelText('关闭主窗口时'), 'minimize_to_tray')
     await user.click(screen.getByRole('button', { name: '保存本地设置' }))
+    await waitFor(() => expect(setCloseBehavior).toHaveBeenCalledWith({ behavior: 'minimize_to_tray' }))
     expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('cfa-local')
     expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"auto_open_last":false')
+    expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"close_behavior":"minimize_to_tray"')
 
     const keyInput = screen.getByLabelText('新 API Key')
     await user.type(keyInput, 'top-secret-key')

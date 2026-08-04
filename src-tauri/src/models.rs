@@ -163,19 +163,14 @@ pub struct GitSyncInput {
     pub repository_id: i64,
     pub remote: Option<String>,
     pub branch: Option<String>,
-    #[serde(default)]
-    pub fast_forward: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GitSyncStatus {
     UpToDate,
-    FastForwarded,
-    HasUpdates,
+    Synced,
     Dirty,
-    Diverged,
-    Ahead,
     Error,
 }
 
@@ -343,6 +338,24 @@ pub struct SaveApiKeyInput {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ApiKeyStatus {
     pub configured: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseBehavior {
+    #[default]
+    Quit,
+    MinimizeToTray,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SetCloseBehaviorInput {
+    pub behavior: CloseBehavior,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloseBehaviorStatus {
+    pub behavior: CloseBehavior,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

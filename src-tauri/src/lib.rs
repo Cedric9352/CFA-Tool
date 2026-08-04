@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod close_behavior;
 pub mod commands;
 pub mod db;
 pub mod error;
@@ -8,9 +9,26 @@ pub mod models;
 pub mod path_safety;
 pub mod state_machine;
 
+use close_behavior::CloseBehaviorState;
 use db::Database;
+use models::CloseBehavior;
 use std::path::{Path, PathBuf};
-use tauri::Manager;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Manager, WindowEvent,
+};
+
+const TRAY_SHOW_ID: &str = "tray-show";
+const TRAY_QUIT_ID: &str = "tray-quit";
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
 
 pub const WINDOWS_DEFAULT_NOTES_PATH: &str = "D:/work/ai-work/documents/cfa-notes";
 
@@ -100,7 +118,55 @@ pub fn run() {
                 ))
             })?;
             app.manage(database);
+            app.manage(CloseBehaviorState::default());
+
+            let show_item = MenuItem::with_id(app, TRAY_SHOW_ID, "显示主窗口", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "退出", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            let icon = app
+                .default_window_icon()
+                .cloned()
+                .ok_or_else(|| std::io::Error::other("default window icon is not configured"))?;
+            TrayIconBuilder::with_id("main-tray")
+                .icon(icon)
+                .tooltip("CFA Tool")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .build(app)?;
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == TRAY_SHOW_ID {
+                show_main_window(app);
+            } else if event.id() == TRAY_QUIT_ID {
+                app.exit(0);
+            }
+        })
+        .on_tray_icon_event(|app, event| match event {
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+            | TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } => show_main_window(app),
+            _ => {}
+        })
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                match window.state::<CloseBehaviorState>().get() {
+                    CloseBehavior::MinimizeToTray => {
+                        let _ = window.hide();
+                    }
+                    CloseBehavior::Quit => window.app_handle().exit(0),
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::default_notes_path,
@@ -122,6 +188,8 @@ pub fn run() {
             commands::save_api_key,
             commands::delete_api_key,
             commands::api_key_status,
+            commands::close_behavior_status,
+            commands::set_close_behavior,
             commands::generate_notes,
             commands::verify_answer,
             commands::test_ai_connection,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AppNav } from './components/AppNav'
 import { AssistantView } from './components/AssistantView'
 import { Brand } from './components/Brand'
@@ -8,7 +8,7 @@ import { Reader } from './components/Reader'
 import { SettingsView } from './components/SettingsView'
 import { applySettings, loadSettings, saveSettings } from './lib/settings'
 import { errorMessage } from './lib/tauri'
-import type { ApiKeyStatus, AppView, Backend, DocumentContent, ReadDocumentInput, Repository, StoredSettings } from './types'
+import type { ApiKeyStatus, AppView, Backend, DocumentContent, ReadDocumentInput, Repository, ScrollTarget, StoredSettings } from './types'
 
 interface AppProps {
   backend: Backend
@@ -27,9 +27,16 @@ export default function App({ backend }: AppProps) {
   const [activeDocument, setActiveDocument] = useState<DocumentContent | null>(null)
   const [documentLoading, setDocumentLoading] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [scrollTarget, setScrollTarget] = useState<{ target: ScrollTarget; seq: number } | null>(null)
+  const scrollSequence = useRef(0)
   const [settings, setSettings] = useState<StoredSettings>(() => loadSettings())
 
   useEffect(() => applySettings(settings), [settings])
+
+  useEffect(() => {
+    void backend.setCloseBehavior({ behavior: settings.ui.close_behavior })
+      .catch((error) => setBootstrapError(errorMessage(error)))
+  }, [backend, settings.ui.close_behavior])
 
   useEffect(() => {
     let active = true
@@ -67,9 +74,15 @@ export default function App({ backend }: AppProps) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const openDocument = async (input: ReadDocumentInput) => {
+  const openDocument = async (input: ReadDocumentInput, target?: ScrollTarget | null) => {
     setView('library')
     setDocumentLoading(true)
+    if (target && (target.heading || target.block_id)) {
+      scrollSequence.current += 1
+      setScrollTarget({ target, seq: scrollSequence.current })
+    } else {
+      setScrollTarget(null)
+    }
     try {
       setActiveDocument(await backend.readDocument(input))
       if (window.innerWidth < 1024) setSidebarOpen(false)
@@ -91,12 +104,12 @@ export default function App({ backend }: AppProps) {
       {bootstrapError && <div className="border-b border-danger/20 bg-danger/5 px-4 py-2 text-center text-xs text-danger" role="alert">{bootstrapError}</div>}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {view === 'library' && <>
-          {sidebarOpen && <LibrarySidebar backend={backend} repositories={bootstrap.repositories} defaultNotesPath={bootstrap.defaultNotesPath} activeDocument={activeDocument} onRepositoriesChange={(repositories) => setBootstrap((value) => value ? { ...value, repositories } : value)} onOpenDocument={(input) => void openDocument(input)} onClose={() => setSidebarOpen(false)} />}
-          <Reader backend={backend} document={activeDocument} loading={documentLoading} sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+          {sidebarOpen && <LibrarySidebar backend={backend} repositories={bootstrap.repositories} defaultNotesPath={bootstrap.defaultNotesPath} activeDocument={activeDocument} onRepositoriesChange={(repositories) => setBootstrap((value) => value ? { ...value, repositories } : value)} onOpenDocument={(input, target) => void openDocument(input, target)} onClose={() => setSidebarOpen(false)} />}
+          <Reader backend={backend} document={activeDocument} loading={documentLoading} sidebarOpen={sidebarOpen} scrollTarget={scrollTarget} onOpenSidebar={() => setSidebarOpen(true)} />
           {sidebarOpen && <button type="button" aria-label="关闭浮层" className="pointer-events-none absolute inset-0 z-20 hidden bg-ink/20 max-lg:pointer-events-auto max-lg:block" onClick={() => setSidebarOpen(false)} />}
         </>}
-        {view === 'assistant' && <AssistantView backend={backend} repositories={bootstrap.repositories} activeDocument={activeDocument} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input) => void openDocument(input)} onOpenSettings={() => setView('settings')} />}
-        {view === 'daily' && <DailyView backend={backend} repositories={bootstrap.repositories} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input) => void openDocument(input)} onOpenSettings={() => setView('settings')} />}
+        {view === 'assistant' && <AssistantView backend={backend} repositories={bootstrap.repositories} activeDocument={activeDocument} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
+        {view === 'daily' && <DailyView backend={backend} repositories={bootstrap.repositories} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
         {view === 'settings' && <SettingsView backend={backend} initialSettings={settings} apiKeyStatus={bootstrap.apiKeyStatus} defaultNotesPath={bootstrap.defaultNotesPath} onSave={(next) => { setSettings(next); saveSettings(next) }} onApiKeyStatusChange={(apiKeyStatus) => setBootstrap((value) => value ? { ...value, apiKeyStatus } : value)} />}
       </div>
     </div>

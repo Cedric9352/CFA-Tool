@@ -1,11 +1,11 @@
 import { ChevronDown, ChevronRight, FileText, Folder } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import type { DocumentSummary, ReadDocumentInput } from '../types'
+import type { DocumentSummary, OpenDocumentHandler, ReadDocumentInput } from '../types'
 
 interface DocumentTreeProps {
   documents: DocumentSummary[]
   activeDocument: ReadDocumentInput | null
-  onOpenDocument: (input: ReadDocumentInput) => void
+  onOpenDocument: OpenDocumentHandler
 }
 
 interface TreeDirectory {
@@ -62,12 +62,12 @@ export function DocumentTree({ documents, activeDocument, onOpenDocument }: Docu
   return <nav aria-label="已索引笔记目录" className="space-y-0.5">{tree.map((directory) => directory.name ? <DirectoryNode key={directory.path} directory={directory} activeDocument={activeDocument} onOpenDocument={onOpenDocument} depth={0} /> : directory.documents.map((document) => <DocumentNode key={document.relative_path} document={document} activeDocument={activeDocument} onOpenDocument={onOpenDocument} depth={0} />))}</nav>
 }
 
-function DirectoryNode({ directory, activeDocument, onOpenDocument, depth }: { directory: TreeDirectory; activeDocument: ReadDocumentInput | null; onOpenDocument: (input: ReadDocumentInput) => void; depth: number }) {
+function DirectoryNode({ directory, activeDocument, onOpenDocument, depth }: { directory: TreeDirectory; activeDocument: ReadDocumentInput | null; onOpenDocument: OpenDocumentHandler; depth: number }) {
   const [open, setOpen] = useState(true)
   return <div><button type="button" className="tree-row font-semibold text-ink" style={{ paddingLeft: `${8 + depth * 14}px` }} onClick={() => setOpen((value) => !value)} aria-expanded={open}><span className="text-muted">{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span><Folder size={14} className="text-gold" /><span className="truncate">{directory.name}</span></button>{open && <div>{directory.directories.map((child) => <DirectoryNode key={child.path} directory={child} activeDocument={activeDocument} onOpenDocument={onOpenDocument} depth={depth + 1} />)}{directory.documents.map((document) => <DocumentNode key={document.relative_path} document={document} activeDocument={activeDocument} onOpenDocument={onOpenDocument} depth={depth + 1} />)}</div>}</div>
 }
 
-function DocumentNode({ document, activeDocument, onOpenDocument, depth }: { document: DocumentSummary; activeDocument: ReadDocumentInput | null; onOpenDocument: (input: ReadDocumentInput) => void; depth: number }) {
+function DocumentNode({ document, activeDocument, onOpenDocument, depth }: { document: DocumentSummary; activeDocument: ReadDocumentInput | null; onOpenDocument: OpenDocumentHandler; depth: number }) {
   const active = activeDocument?.repository_id === document.repository_id && activeDocument.relative_path === document.relative_path
   const fileName = document.relative_path.split('/').pop()?.replace(/\.md$/i, '') ?? document.relative_path
   return <button type="button" className={`tree-row ${active ? 'tree-row-active' : ''}`} style={{ paddingLeft: `${8 + depth * 14}px` }} title={`${document.title} · ${document.relative_path}`} onClick={() => onOpenDocument({ repository_id: document.repository_id, relative_path: document.relative_path })}><FileText size={13} className="shrink-0 text-muted" /><span className="min-w-0 flex-1 truncate">{document.title || fileName}</span></button>

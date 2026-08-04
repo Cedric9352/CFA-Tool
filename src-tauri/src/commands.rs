@@ -1,4 +1,5 @@
 use crate::ai;
+use crate::close_behavior::CloseBehaviorState;
 use crate::db::Database;
 use crate::error::{CommandError, CommandResult};
 use crate::git;
@@ -108,11 +109,10 @@ pub fn git_sync(
     let repository = database
         .repository(input.repository_id)
         .map_err(CommandError::from)?;
-    git::sync_ff_only(
+    git::sync_remote_mirror(
         repository.path,
         input.remote.as_deref(),
         input.branch.as_deref(),
-        input.fast_forward,
     )
     .map_err(CommandError::from)
 }
@@ -272,6 +272,24 @@ pub async fn answer_question(
         )
         .map_err(CommandError::from)?;
     Ok(result)
+}
+
+#[tauri::command]
+pub fn close_behavior_status(state: State<'_, CloseBehaviorState>) -> CloseBehaviorStatus {
+    CloseBehaviorStatus {
+        behavior: state.get(),
+    }
+}
+
+#[tauri::command]
+pub fn set_close_behavior(
+    state: State<'_, CloseBehaviorState>,
+    input: SetCloseBehaviorInput,
+) -> CloseBehaviorStatus {
+    state.set(input.behavior);
+    CloseBehaviorStatus {
+        behavior: state.get(),
+    }
 }
 
 #[tauri::command]

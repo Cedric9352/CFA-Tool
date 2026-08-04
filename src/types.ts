@@ -87,6 +87,13 @@ export interface Citation {
   block_id: string | null
 }
 
+export interface ScrollTarget {
+  heading: string | null
+  block_id: string | null
+}
+
+export type OpenDocumentHandler = (input: ReadDocumentInput, target?: ScrollTarget | null) => void
+
 export interface MarkdownEmbed {
   start: number
   end: number
@@ -139,10 +146,9 @@ export interface GitSyncInput {
   repository_id: number
   remote: string | null
   branch: string | null
-  fast_forward: boolean
 }
 
-export type GitSyncStatus = 'up_to_date' | 'fast_forwarded' | 'has_updates' | 'dirty' | 'diverged' | 'ahead' | 'error'
+export type GitSyncStatus = 'up_to_date' | 'synced' | 'dirty' | 'error'
 
 export interface GitSyncOutcome {
   status: GitSyncStatus
@@ -305,12 +311,23 @@ export interface ListDailyFocusHistoryInput {
   limit: number | null
 }
 
+export type CloseBehavior = 'quit' | 'minimize_to_tray'
+
+export interface CloseBehaviorStatus {
+  behavior: CloseBehavior
+}
+
+export interface SetCloseBehaviorInput {
+  behavior: CloseBehavior
+}
+
 export interface LocalUiSettings {
   theme: 'light' | 'dark' | 'system'
   font_size: 'compact' | 'comfortable' | 'large'
   reduce_motion: boolean
   daily_goal: number
   auto_open_last: boolean
+  close_behavior: CloseBehavior
 }
 
 export interface StoredSettings {
@@ -340,6 +357,8 @@ export interface Backend {
   saveApiKey(input: SaveApiKeyInput): Promise<ApiKeyStatus>
   deleteApiKey(): Promise<ApiKeyStatus>
   apiKeyStatus(): Promise<ApiKeyStatus>
+  closeBehaviorStatus(): Promise<CloseBehaviorStatus>
+  setCloseBehavior(input: SetCloseBehaviorInput): Promise<CloseBehaviorStatus>
   testAiConnection(input: TestAiConnectionInput): Promise<AiConnectionTestResult>
   generateNotes(input: GenerateNotesInput): Promise<GeneratedNote>
   verifyAnswer(input: VerifyAnswerInput): Promise<VerificationResult>

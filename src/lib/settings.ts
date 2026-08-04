@@ -1,7 +1,8 @@
-import type { ReasoningEffort, StoredSettings } from '../types'
+import type { CloseBehavior, ReasoningEffort, StoredSettings } from '../types'
 
 const STORAGE_KEY = 'cfa-local-study-settings-v1'
 const reasoningEfforts: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
+const closeBehaviors: CloseBehavior[] = ['quit', 'minimize_to_tray']
 
 export const defaultSettings: StoredSettings = {
   ui: {
@@ -10,6 +11,7 @@ export const defaultSettings: StoredSettings = {
     reduce_motion: false,
     daily_goal: 45,
     auto_open_last: true,
+    close_behavior: 'quit',
   },
   ai: {
     base_url: 'http://127.0.0.1:11434/v1',
@@ -22,13 +24,21 @@ function isReasoningEffort(value: unknown): value is ReasoningEffort {
   return reasoningEfforts.includes(value as ReasoningEffort)
 }
 
+function isCloseBehavior(value: unknown): value is CloseBehavior {
+  return closeBehaviors.includes(value as CloseBehavior)
+}
+
 export function loadSettings(): StoredSettings {
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
     if (!stored) return defaultSettings
     const parsed = JSON.parse(stored) as Partial<StoredSettings>
     return {
-      ui: { ...defaultSettings.ui, ...parsed.ui },
+      ui: {
+        ...defaultSettings.ui,
+        ...parsed.ui,
+        close_behavior: isCloseBehavior(parsed.ui?.close_behavior) ? parsed.ui.close_behavior : 'quit',
+      },
       ai: {
         ...defaultSettings.ai,
         ...parsed.ai,

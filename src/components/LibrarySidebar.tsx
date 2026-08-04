@@ -1,7 +1,7 @@
 import { DatabaseZap, FolderGit2, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { errorMessage } from '../lib/tauri'
-import type { Backend, DocumentContent, DocumentSummary, GitSyncOutcome, ReadDocumentInput, Repository, SearchHit } from '../types'
+import type { Backend, DocumentContent, DocumentSummary, GitSyncOutcome, OpenDocumentHandler, Repository, SearchHit } from '../types'
 import { DocumentTree } from './DocumentTree'
 
 interface LibrarySidebarProps {
@@ -10,7 +10,7 @@ interface LibrarySidebarProps {
   defaultNotesPath: string
   activeDocument: DocumentContent | null
   onRepositoriesChange: (repositories: Repository[]) => void
-  onOpenDocument: (input: ReadDocumentInput) => void
+  onOpenDocument: OpenDocumentHandler
   onClose: () => void
 }
 
@@ -133,8 +133,8 @@ export function LibrarySidebar({ backend, repositories, defaultNotesPath, active
     setSyncError('')
     setSyncState('loading')
     try {
-      const outcome = await backend.gitSync({ repository_id: repositoryId, remote: null, branch: null, fast_forward: true })
-      if (outcome.status === 'fast_forwarded') {
+      const outcome = await backend.gitSync({ repository_id: repositoryId, remote: null, branch: null })
+      if (outcome.status === 'synced') {
         await backend.indexRepository({ repository_id: repositoryId })
         await refreshDocuments(repositoryId)
         if (query.trim()) await runSearch()
@@ -153,14 +153,11 @@ export function LibrarySidebar({ backend, repositories, defaultNotesPath, active
   const syncLabel = (() => {
     if (syncState === 'loading') return '正在同步 Git…'
     if (syncState === 'error') return `同步失败：${syncError}`
-    if (!syncOutcome) return '仅在点击同步时检查远程更新'
+    if (!syncOutcome) return '仅在点击同步时以远程分支内容为准'
     switch (syncOutcome.status) {
       case 'up_to_date': return '已是最新'
-      case 'fast_forwarded': return `已更新 ${syncOutcome.behind} 个提交并重建索引`
-      case 'has_updates': return `远程有 ${syncOutcome.behind} 个新提交`
-      case 'dirty': return '工作区有未提交修改，已跳过'
-      case 'diverged': return '分支已分叉，请手动处理'
-      case 'ahead': return `本地领先远程 ${syncOutcome.ahead} 个提交`
+      case 'synced': return '已同步远程内容并重建索引'
+      case 'dirty': return '检测到本地修改，未执行同步'
       case 'error': return `同步失败：${syncOutcome.detail}`
     }
   })()
@@ -198,7 +195,7 @@ export function LibrarySidebar({ backend, repositories, defaultNotesPath, active
             <p className="mt-2 truncate text-[10px] text-muted" title={displayRepositoryPath}>{displayRepositoryPath}</p>
             <div className="mt-3 grid grid-cols-3 gap-1.5">
               <button type="button" className="secondary-button px-2" onClick={indexRepository} disabled={busy !== null}><DatabaseZap size={13} />索引</button>
-              <button type="button" className="secondary-button px-2" onClick={syncRepository} disabled={busy !== null} title="fetch 后仅执行 fast-forward 更新，不处理冲突"><RefreshCw size={13} />同步</button>
+              <button type="button" className="secondary-button px-2" onClick={syncRepository} disabled={busy !== null} title="工作区干净时 fetch 并以远程分支内容为准；本地修改不会被覆盖"><RefreshCw size={13} />同步</button>
               <button type="button" className="secondary-button px-2 text-danger" onClick={() => setConfirmRemove(true)} disabled={busy !== null}><Trash2 size={13} />移除</button>
             </div>
             {confirmRemove && <div className="mt-2 rounded-lg border border-danger/25 bg-danger/5 p-2 text-[11px]"><p className="text-body">仅移除应用记录，不删除磁盘文件。</p><div className="mt-2 flex gap-2"><button type="button" className="primary-button min-h-8 flex-1 bg-danger" onClick={removeRepository}>确认移除</button><button type="button" className="secondary-button min-h-8" onClick={() => setConfirmRemove(false)}>取消</button></div></div>}
@@ -228,7 +225,7 @@ export function LibrarySidebar({ backend, repositories, defaultNotesPath, active
             {hits.map((hit) => {
               const active = activeDocument?.repository_id === hit.repository_id && activeDocument.relative_path === hit.relative_path
               const location = `${hit.heading ? `#${hit.heading}` : ''}${hit.block_id ? `^${hit.block_id}` : ''}`
-              return <li key={`${hit.repository_id}:${hit.relative_path}:${hit.heading ?? ''}:${hit.block_id ?? ''}`}><button type="button" className={`w-full rounded-lg border p-3 text-left transition ${active ? 'border-gold bg-panel' : 'border-transparent hover:border-line hover:bg-panel/70'}`} onClick={() => onOpenDocument({ repository_id: hit.repository_id, relative_path: hit.relative_path })}><span className="block truncate text-xs font-semibold text-ink">{hit.title}</span><span className="mt-1 block truncate font-mono text-[9px] text-muted">{hit.relative_path}{location}</span><span className="mt-2 line-clamp-2 block text-[11px] leading-5 text-body">{hit.excerpt}</span></button></li>
+              return <li key={`${hit.repository_id}:${hit.relative_path}:${hit.heading ?? ''}:${hit.block_id ?? ''}`}><button type="button" className={`w-full rounded-lg border p-3 text-left transition ${active ? 'border-gold bg-panel' : 'border-transparent hover:border-line hover:bg-panel/70'}`} onClick={() => onOpenDocument({ repository_id: hit.repository_id, relative_path: hit.relative_path }, { heading: hit.heading, block_id: hit.block_id })}><span className="block truncate text-xs font-semibold text-ink">{hit.title}</span><span className="mt-1 block truncate font-mono text-[9px] text-muted">{hit.relative_path}{location}</span><span className="mt-2 line-clamp-2 block text-[11px] leading-5 text-body">{hit.excerpt}</span></button></li>
             })}
           </ul>
         ) : <p className="sidebar-empty">没有搜索结果。确认仓库已建立索引。</p>}

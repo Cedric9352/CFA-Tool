@@ -73,9 +73,10 @@ CFA Tool 是一个本地优先的 CFA 学习桌面应用：
 
 - 只有用户点击“同步”时才访问远程仓库。
 - 打开应用、切换知识库或切换 tab 时不能自动执行 Git 同步。
-- 同步只允许 `git fetch --no-tags` 和 `git merge --ff-only`。
-- 应用不能对 notes 仓库执行 `commit`、`push`、`stash`、`reset`、`rebase` 或自动解决冲突。
-- 同步状态需要明确显示，例如：已是最新、fast-forward 更新、远程有更新、工作区有修改、分支分叉、本地领先。
+- notes clone 是只读远程镜像：同步先检查工作区；干净时执行 `git fetch --no-tags`，随后以 `git reset --hard origin/<current-branch>` 对齐远程，因此支持普通 push 和 force push/rebase/squash 后的历史重写。
+- 已跟踪修改、暂存修改或未跟踪文件都会被视为 dirty；dirty 时在 fetch/reset 前拒绝同步，不覆盖任何本地内容。
+- 应用不能对 notes 仓库执行 `commit`、`push`、`stash`、`rebase`、`git clean` 或自动解决冲突。`reset --hard` 只用于在工作区干净时实现明确的远程镜像语义。
+- 同步状态简化为：已是最新、已同步远程内容、检测到本地修改、同步失败；成功同步后自动重建索引。
 - 私有 Git 仓库依赖用户本机已经配置好的 Git/SSH/credential helper；应用不保存 Git 凭据。
 
 ### 3.3 学习助手
@@ -147,6 +148,9 @@ CFA Tool 是一个本地优先的 CFA 学习桌面应用：
 - 设置页有“测试连接”按钮，按钮和结果区域按右对齐布局。
 - 连接测试使用当前表单配置和后端已保存的 API Key，不自动保存表单。
 - API Key 由系统凭据存储保存，前端不回显，也不写入 SQLite、notes、源码或 portable 目录。
+- 关闭行为保存在 WebView `localStorage`，默认值是 `quit`；可选 `minimize_to_tray`。
+- Windows/macOS 都创建系统托盘。选择“最小化到托盘”时关闭主窗口只隐藏窗口；点击托盘图标或菜单“显示主窗口”恢复，托盘菜单“退出”始终调用应用级退出。
+- 关闭行为的运行时状态在 `src-tauri/src/close_behavior.rs`，由前端启动时和设置变化时通过 `set_close_behavior` 同步。
 
 ## 4. 数据存储和 portable 行为
 

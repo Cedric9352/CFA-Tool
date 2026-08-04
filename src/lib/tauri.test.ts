@@ -9,7 +9,7 @@ const inputCalls = [
   ['readDocument', 'read_document', { repository_id: 1, relative_path: 'note.md' }],
   ['parseMarkdown', 'parse_markdown', { markdown: '# Note' }],
   ['gitStatus', 'git_status', { repository_id: 1 }],
-  ['gitSync', 'git_sync', { repository_id: 1, remote: null, branch: null, fast_forward: false }],
+  ['gitSync', 'git_sync', { repository_id: 1, remote: null, branch: null }],
   ['loadAttachment', 'load_attachment', { repository_id: 1, document_path: 'note.md', target: 'chart.png' }],
   ['createCorrection', 'create_correction', { repository_id: 1, citation: { path: 'note.md', heading: null, block_id: null }, original_text: 'a', replacement_text: 'b', reason: 'fix' }],
   ['transitionCorrection', 'transition_correction', { correction_id: 1, action: 'reopen' }],

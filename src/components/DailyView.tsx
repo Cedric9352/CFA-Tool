@@ -1,7 +1,7 @@
 import { CalendarDays, Languages, RefreshCw, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../lib/tauri'
-import type { AiConfig, Backend, Citation, DailyFocusItem, DailyFocusResult, ReadDocumentInput, Repository } from '../types'
+import type { AiConfig, Backend, Citation, DailyFocusItem, DailyFocusResult, OpenDocumentHandler, Repository } from '../types'
 import { ContentRenderer, InlineContentRenderer } from './ContentRenderer'
 
 interface DailyViewProps {
@@ -9,7 +9,7 @@ interface DailyViewProps {
   repositories: Repository[]
   aiConfig: AiConfig
   apiKeyConfigured: boolean
-  onOpenDocument: (input: ReadDocumentInput) => void
+  onOpenDocument: OpenDocumentHandler
   onOpenSettings: () => void
 }
 
@@ -139,6 +139,6 @@ function localDateKey(date = new Date()) { return `${date.getFullYear()}-${Strin
 function LanguageToggle({ language, onChange }: { language: FocusLanguage; onChange: (language: FocusLanguage) => void }) { return <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-panel p-1" role="group" aria-label="每日重点语言"><Languages size={14} className="mx-1 text-muted" /><button type="button" className={`panel-tab ${language === 'zh' ? 'panel-tab-active' : ''}`} aria-pressed={language === 'zh'} onClick={() => onChange('zh')}>中文</button><button type="button" className={`panel-tab ${language === 'en' ? 'panel-tab-active' : ''}`} aria-pressed={language === 'en'} onClick={() => onChange('en')}>English</button></div> }
 function focusTitle(item: DailyFocusItem, language: FocusLanguage) { return language === 'zh' ? item.title_zh || item.title : item.title }
 function focusSummary(item: DailyFocusItem, language: FocusLanguage) { return language === 'zh' ? item.summary_zh || item.summary : item.summary }
-function FocusList({ focus, language, repositoryId, onOpenDocument }: { focus: DailyFocusResult; language: FocusLanguage; repositoryId: number; onOpenDocument: (input: ReadDocumentInput) => void }) { return <><div className="mb-5 flex items-center justify-between"><p className="text-xs text-muted">日期：{focus.date}</p><span className="tag">全科 {focus.items.length} 条</span></div><ol className="grid gap-4 md:grid-cols-2">{focus.items.map((item, index) => <li key={`${item.title}:${index}`} className="rounded-2xl border border-line bg-panel p-5 shadow-soft"><div className="flex items-start gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-lg bg-ink font-mono text-xs text-paper">{index + 1}</span><div><h2 className="font-serif text-lg font-semibold text-ink"><InlineContentRenderer content={focusTitle(item, language)} /></h2><div className="daily-focus-summary"><ContentRenderer content={focusSummary(item, language)} /></div><CitationButtons citations={item.citations} repositoryId={repositoryId} onOpenDocument={onOpenDocument} /></div></div></li>)}</ol></> }
+function FocusList({ focus, language, repositoryId, onOpenDocument }: { focus: DailyFocusResult; language: FocusLanguage; repositoryId: number; onOpenDocument: OpenDocumentHandler }) { return <><div className="mb-5 flex items-center justify-between"><p className="text-xs text-muted">日期：{focus.date}</p><span className="tag">全科 {focus.items.length} 条</span></div><ol className="grid gap-4 md:grid-cols-2">{focus.items.map((item, index) => <li key={`${item.title}:${index}`} className="rounded-2xl border border-line bg-panel p-5 shadow-soft"><div className="flex items-start gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-lg bg-ink font-mono text-xs text-paper">{index + 1}</span><div><h2 className="font-serif text-lg font-semibold text-ink"><InlineContentRenderer content={focusTitle(item, language)} /></h2><div className="daily-focus-summary"><ContentRenderer content={focusSummary(item, language)} /></div><CitationButtons citations={item.citations} repositoryId={repositoryId} onOpenDocument={onOpenDocument} /></div></div></li>)}</ol></> }
 function citationLabel(citation: Citation) { return `${citation.path}${citation.heading ? `#${citation.heading}` : ''}${citation.block_id ? `^${citation.block_id}` : ''}` }
-function CitationButtons({ citations, repositoryId, onOpenDocument }: { citations: Citation[]; repositoryId: number; onOpenDocument: (input: ReadDocumentInput) => void }) { if (!citations.length) return null; return <div className="mt-4 flex flex-wrap gap-1.5">{citations.map((citation, index) => <button key={`${citationLabel(citation)}:${index}`} type="button" className="prompt-chip max-w-full overflow-hidden text-ellipsis" onClick={() => onOpenDocument({ repository_id: repositoryId, relative_path: citation.path })}>来源：{citationLabel(citation)}</button>)}</div> }
+function CitationButtons({ citations, repositoryId, onOpenDocument }: { citations: Citation[]; repositoryId: number; onOpenDocument: OpenDocumentHandler }) { if (!citations.length) return null; return <div className="mt-4 flex flex-wrap gap-1.5">{citations.map((citation, index) => <button key={`${citationLabel(citation)}:${index}`} type="button" className="prompt-chip max-w-full overflow-hidden text-ellipsis" onClick={() => onOpenDocument({ repository_id: repositoryId, relative_path: citation.path }, citation)}>来源：{citationLabel(citation)}</button>)}</div> }

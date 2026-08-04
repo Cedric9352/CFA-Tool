@@ -33,11 +33,10 @@ fn sync_lock() -> &'static Mutex<()> {
     LOCK.get_or_init(|| Mutex::new(()))
 }
 
-pub fn sync_ff_only(
+pub fn sync_remote_mirror(
     repository: impl AsRef<Path>,
     remote: Option<&str>,
     branch: Option<&str>,
-    fast_forward: bool,
 ) -> AppResult<GitSyncOutcome> {
     let _guard = sync_lock()
         .lock()
@@ -57,56 +56,39 @@ pub fn sync_ff_only(
     };
     validate_ref_component(&branch, "branch")?;
 
+    if dirty {
+        return Ok(GitSyncOutcome {
+            status: GitSyncStatus::Dirty,
+            ahead: 0,
+            behind: 0,
+            detail: "working tree has local changes; synchronization skipped".into(),
+        });
+    }
+
     let fetch = run_git(&repository, &["fetch", "--no-tags", "--", remote])?;
-    let merge_target = format!("{remote}/{branch}");
-    let (ahead, behind) = ahead_behind(&repository, &merge_target)?;
-    let outcome = |status: GitSyncStatus, detail: String| GitSyncOutcome {
-        status,
+    let remote_target = format!("{remote}/{branch}");
+    let (ahead, behind) = ahead_behind(&repository, &remote_target)?;
+    if ahead == 0 && behind == 0 {
+        let detail = combined_output(&fetch);
+        return Ok(GitSyncOutcome {
+            status: GitSyncStatus::UpToDate,
+            ahead,
+            behind,
+            detail: if detail.is_empty() {
+                "already up to date".into()
+            } else {
+                detail
+            },
+        });
+    }
+
+    let reset = run_git(&repository, &["reset", "--hard", &remote_target])?;
+    Ok(GitSyncOutcome {
+        status: GitSyncStatus::Synced,
         ahead,
         behind,
-        detail,
-    };
-
-    if dirty {
-        return Ok(outcome(
-            GitSyncStatus::Dirty,
-            "working tree has uncommitted changes; merge skipped".into(),
-        ));
-    }
-    if behind > 0 && ahead > 0 {
-        return Ok(outcome(
-            GitSyncStatus::Diverged,
-            "local and remote histories have diverged; resolve manually".into(),
-        ));
-    }
-    if behind > 0 {
-        if fast_forward {
-            let merge = run_git(&repository, &["merge", "--ff-only", "--", &merge_target])?;
-            return Ok(outcome(
-                GitSyncStatus::FastForwarded,
-                combined_output(&merge),
-            ));
-        }
-        return Ok(outcome(
-            GitSyncStatus::HasUpdates,
-            format!("remote has {behind} new commit(s)"),
-        ));
-    }
-    if ahead > 0 {
-        return Ok(outcome(
-            GitSyncStatus::Ahead,
-            format!("local is ahead of the remote by {ahead} commit(s)"),
-        ));
-    }
-    let detail = combined_output(&fetch);
-    Ok(outcome(
-        GitSyncStatus::UpToDate,
-        if detail.is_empty() {
-            "already up to date".into()
-        } else {
-            detail
-        },
-    ))
+        detail: combined_output(&reset),
+    })
 }
 
 fn ahead_behind(repository: &Path, merge_target: &str) -> AppResult<(u32, u32)> {
@@ -198,9 +180,18 @@ fn run_git(repository: &Path, args: &[&str]) -> AppResult<Output> {
     match args {
         ["rev-parse", "--show-toplevel"]
         | ["status", "--porcelain=v1", "--branch"]
-        | ["fetch", "--no-tags", "--", _]
-        | ["merge", "--ff-only", "--", _] => {}
+        | ["fetch", "--no-tags", "--", _] => {}
         ["rev-list", "--left-right", "--count", range] if range.starts_with("HEAD...") => {}
+        ["reset", "--hard", target]
+            if !target.starts_with('-')
+                && target.contains('/')
+                && !target.contains("..")
+                && !target.contains("@{")
+                && !target.chars().any(|character| {
+                    character.is_control()
+                        || character.is_whitespace()
+                        || matches!(character, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+                }) => {}
         _ => {
             return Err(AppError::Git(
                 "production Git operation is not allowlisted".into(),
