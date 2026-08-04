@@ -5,6 +5,7 @@ import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+import { normalizeAssistantMarkdownMath } from '../lib/markdownMath'
 import type { Backend, Citation, MarkdownEmbed, ParsedMarkdown } from '../types'
 
 interface ContentRendererProps {
@@ -13,6 +14,7 @@ interface ContentRendererProps {
   backend?: Backend
   repositoryId?: number
   documentPath?: string
+  repairProseMath?: boolean
 }
 
 type ExtensionKind = 'embed' | 'highlight' | 'property'
@@ -118,8 +120,8 @@ export function InlineContentRenderer({ content }: { content: string }) {
   )
 }
 
-export function ContentRenderer({ content, parsed, backend, repositoryId, documentPath }: ContentRendererProps) {
-  const markdown = parsed ? extensionMarkdown(parsed) : content
+export function ContentRenderer({ content, parsed, backend, repositoryId, documentPath, repairProseMath = false }: ContentRendererProps) {
+  const markdown = parsed ? extensionMarkdown(parsed) : repairProseMath ? normalizeAssistantMarkdownMath(content) : content
   return (
     <div className="study-prose">
       <Markdown
