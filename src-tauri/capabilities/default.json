@@ -4,5 +4,5 @@
   "description": "Default capability for the main CFA Tool webview",
   "local": true,
   "webviews": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "allow-main-commands"]
 }

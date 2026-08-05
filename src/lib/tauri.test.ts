@@ -17,6 +17,8 @@ const inputCalls = [
   ['saveApiKey', 'save_api_key', { api_key: 'secret' }],
   ['showQuestionBank', 'show_question_bank', { url: 'https://practice.example.com', bounds: { x: 10, y: 20, width: 800, height: 600 } }],
   ['setQuestionBankBounds', 'set_question_bank_bounds', { bounds: { x: 12, y: 24, width: 900, height: 650 } }],
+  ['questionBankCredentialStatus', 'question_bank_credential_status', { url: 'https://practice.example.com' }],
+  ['deleteQuestionBankCredential', 'delete_question_bank_credential', { url: 'https://practice.example.com' }],
   ['testAiConnection', 'test_ai_connection', { config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' } }],
   ['generateNotes', 'generate_notes', { config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' }, topic: 't', sources: [] }],
   ['verifyAnswer', 'verify_answer', { config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' }, question: 'q', answer: 'a', sources: [] }],
@@ -33,6 +35,8 @@ const noInputCalls = [
   ['apiKeyStatus', 'api_key_status'],
   ['hideQuestionBank', 'hide_question_bank'],
   ['closeQuestionBank', 'close_question_bank'],
+  ['saveQuestionBankCredential', 'save_question_bank_credential'],
+  ['dismissQuestionBankCredential', 'dismiss_question_bank_credential'],
 ] as const
 
 describe('typed Tauri backend', () => {

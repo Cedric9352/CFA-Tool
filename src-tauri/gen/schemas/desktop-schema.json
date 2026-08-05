@@ -177,6 +177,18 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Allows only the pinned question-bank webview origin to submit a recognized login form credential to Rust memory.",
+          "type": "string",
+          "const": "allow-capture-question-bank-login",
+          "markdownDescription": "Allows only the pinned question-bank webview origin to submit a recognized login form credential to Rust memory."
+        },
+        {
+          "description": "Allows the local main webview to invoke CFA Tool application commands.",
+          "type": "string",
+          "const": "allow-main-commands",
+          "markdownDescription": "Allows the local main webview to invoke CFA Tool application commands."
+        },
+        {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",
           "type": "string",
           "const": "core:default",

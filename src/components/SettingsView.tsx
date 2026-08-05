@@ -1,7 +1,7 @@
 import { Globe2, KeyRound, MonitorCog, Save, ShieldCheck, Sparkles, Trash2, Wifi } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { errorMessage } from '../lib/tauri'
-import type { AiConnectionTestResult, ApiKeyStatus, Backend, StoredSettings } from '../types'
+import type { AiConnectionTestResult, ApiKeyStatus, Backend, QuestionBankCredentialStatus, StoredSettings } from '../types'
 
 interface SettingsViewProps {
   backend: Backend
@@ -21,8 +21,39 @@ export function SettingsView({ backend, initialSettings, apiKeyStatus, defaultNo
   const [connectionBusy, setConnectionBusy] = useState(false)
   const [connectionResult, setConnectionResult] = useState<AiConnectionTestResult | null>(null)
   const [connectionError, setConnectionError] = useState('')
+  const [questionBankCredentialStatus, setQuestionBankCredentialStatus] = useState<QuestionBankCredentialStatus | null>(null)
+  const [questionBankCredentialBusy, setQuestionBankCredentialBusy] = useState(false)
+  const [questionBankCredentialMessage, setQuestionBankCredentialMessage] = useState('')
 
   useEffect(() => setSettings(initialSettings), [initialSettings])
+
+  useEffect(() => {
+    const value = settings.question_bank.url.trim()
+    let parsed: URL
+    try {
+      parsed = new URL(value)
+    } catch {
+      setQuestionBankCredentialStatus(null)
+      return
+    }
+    if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) {
+      setQuestionBankCredentialStatus(null)
+      return
+    }
+
+    let active = true
+    const timer = window.setTimeout(() => {
+      void backend.questionBankCredentialStatus({ url: value }).then((status) => {
+        if (active) setQuestionBankCredentialStatus(status)
+      }).catch(() => {
+        if (active) setQuestionBankCredentialStatus(null)
+      })
+    }, 200)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [backend, settings.question_bank.url])
 
   const updateAi = (ai: StoredSettings['ai']) => {
     setSettings((value) => ({ ...value, ai }))
@@ -41,6 +72,7 @@ export function SettingsView({ backend, initialSettings, apiKeyStatus, defaultNo
   const updateQuestionBank = (question_bank: StoredSettings['question_bank']) => {
     setSettings((value) => ({ ...value, question_bank }))
     setSaved(false)
+    setQuestionBankCredentialMessage('')
   }
 
   const saveKey = async (event: React.FormEvent) => {
@@ -72,6 +104,21 @@ export function SettingsView({ backend, initialSettings, apiKeyStatus, defaultNo
       setKeyMessage(errorMessage(error))
     } finally {
       setKeyBusy(false)
+    }
+  }
+
+  const deleteQuestionBankCredential = async () => {
+    const url = settings.question_bank.url.trim()
+    if (!url) return
+    setQuestionBankCredentialBusy(true)
+    setQuestionBankCredentialMessage('')
+    try {
+      setQuestionBankCredentialStatus(await backend.deleteQuestionBankCredential({ url }))
+      setQuestionBankCredentialMessage('题库登录信息已从系统凭据存储中删除。')
+    } catch (error) {
+      setQuestionBankCredentialMessage(errorMessage(error))
+    } finally {
+      setQuestionBankCredentialBusy(false)
     }
   }
 
@@ -111,7 +158,8 @@ export function SettingsView({ backend, initialSettings, apiKeyStatus, defaultNo
           <SettingsSection icon={Globe2} title="题库" description="配置固定的第三方题库 tab；仅在你主动进入时联网。">
             <SettingRow label="题库名称" hint="用于主导航 tab 和设置中的配置显示。" inputId="question-bank-name" controlClass="w-full sm:w-80"><input id="question-bank-name" value={settings.question_bank.name} onChange={(event) => updateQuestionBank({ ...settings.question_bank, name: event.target.value })} className="form-control w-full" aria-label="题库名称" placeholder="题库" /></SettingRow>
             <SettingRow label="题库 URL" hint="完整的 HTTPS 地址；留空表示不启用。题库 tab 不提供地址栏。" inputId="question-bank-url" controlClass="w-full sm:w-80"><input id="question-bank-url" type="url" value={settings.question_bank.url} onChange={(event) => updateQuestionBank({ ...settings.question_bank, url: event.target.value })} className="form-control w-full" aria-label="题库 URL" placeholder="https://practice.example.com" /></SettingRow>
-            <div className="py-5 text-xs leading-5 text-muted"><p>首次使用请在题库 tab 中手动登录。CFA Tool 不保存账号或密码，不读取题库页面，也不采集题目或其他页面数据。</p><p className="mt-1">登录 session 由 Windows WebView2 / macOS WKWebView 管理，通常不会随 portable 目录迁移到另一台电脑。</p></div>
+            <SettingRow label="登录信息" hint="账号和密码仅存入 macOS Keychain / Windows Credential Manager，不写入本地设置、SQLite 或前端状态。" controlClass="w-full sm:w-80"><div className="flex w-full flex-col items-end"><div className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-canvas px-3 py-2 text-xs"><span>状态：{questionBankCredentialStatus?.configured ? '已保存' : '未保存'}</span>{questionBankCredentialStatus?.configured && <button type="button" className="secondary-button text-danger" onClick={() => void deleteQuestionBankCredential()} disabled={questionBankCredentialBusy}><Trash2 size={14} />删除登录信息</button>}</div>{questionBankCredentialMessage && <p className="mt-2 w-full text-left text-xs text-muted" role="status">{questionBankCredentialMessage}</p>}</div></SettingRow>
+            <div className="py-5 text-xs leading-5 text-muted"><p>首次登录时请手动输入账号和密码；提交登录表单后，CFA Tool 会询问是否保存。以后识别到同一 HTTPS origin 的登录表单时会自动填入，但不会自动点击登录。</p><p className="mt-1">CFA Tool 只观察登录表单的提交以保存或更新凭据，不采集题目和其他页面内容。登录 session 仍由 Windows WebView2 / macOS WKWebView 管理，通常不会随 portable 目录迁移到另一台电脑。</p></div>
           </SettingsSection>
           <SettingsSection icon={ShieldCheck} title="本地工作区" description="管理本地仓库提示；Git 同步在侧栏手动触发。">
             <SettingRow label="建议笔记路径" hint="仅作为添加仓库时的建议值；应用不会自动扫描未添加的目录。"><code className="block max-w-80 break-all rounded-lg bg-canvas p-2 text-[11px] text-muted">{defaultNotesPath || '未发现同级 notes 目录，请手动输入'}</code></SettingRow>

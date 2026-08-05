@@ -5,11 +5,16 @@ use crate::error::{CommandError, CommandResult};
 use crate::git;
 use crate::markdown;
 use crate::models::*;
+use crate::question_bank::{
+    self, CaptureQuestionBankLoginInput, QuestionBankCredentialStatus, QuestionBankState,
+    QuestionBankUrlInput,
+};
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{
-    LogicalPosition, LogicalSize, Manager, Position, Rect, Size, State, WebviewBuilder, WebviewUrl,
+    LogicalPosition, LogicalSize, Manager, Position, Rect, Size, State, Webview, WebviewBuilder,
+    WebviewUrl,
 };
 
-const QUESTION_BANK_LABEL: &str = "question-bank";
 const MAX_QUESTION_BANK_BOUND: f64 = 100_000.0;
 
 fn window_error(error: impl std::fmt::Display) -> CommandError {
@@ -28,23 +33,8 @@ fn ensure_main_caller(caller: &tauri::Window) -> CommandResult<()> {
     Ok(())
 }
 
-fn is_safe_question_bank_url(url: &tauri::Url) -> bool {
-    url.scheme() == "https"
-        && url.host_str().is_some()
-        && url.username().is_empty()
-        && url.password().is_none()
-}
-
 pub fn validate_question_bank_url(value: &str) -> Result<tauri::Url, crate::error::AppError> {
-    let url = tauri::Url::parse(value.trim()).map_err(|error| {
-        crate::error::AppError::InvalidInput(format!("invalid question bank URL: {error}"))
-    })?;
-    if !is_safe_question_bank_url(&url) {
-        return Err(crate::error::AppError::InvalidInput(
-            "question bank URL must be HTTPS, include a host, and omit credentials".into(),
-        ));
-    }
-    Ok(url)
+    question_bank::validate_url(value)
 }
 
 pub fn validate_question_bank_bounds(
@@ -76,9 +66,81 @@ fn question_bank_rect(bounds: QuestionBankBounds) -> Rect {
     }
 }
 
+fn place_question_bank_bounds(
+    bounds: QuestionBankBounds,
+    left_inset: f64,
+    top_inset: f64,
+    visible_width: f64,
+    visible_height: f64,
+) -> Result<QuestionBankBounds, String> {
+    let available_width = (visible_width - bounds.x).max(0.0);
+    let available_height = (visible_height - bounds.y).max(0.0);
+    if available_width <= 0.0 || available_height <= 0.0 {
+        return Err("question bank bounds are outside the visible content area".into());
+    }
+    Ok(QuestionBankBounds {
+        x: left_inset + bounds.x,
+        y: top_inset + bounds.y,
+        width: bounds.width.min(available_width),
+        height: bounds.height.min(available_height),
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn question_bank_native_bounds(
+    caller: &tauri::Window,
+    bounds: QuestionBankBounds,
+) -> CommandResult<QuestionBankBounds> {
+    use objc2_app_kit::NSWindow;
+    use std::sync::mpsc::channel;
+
+    let window_ptr = caller.ns_window().map_err(window_error)? as usize;
+    let (tx, rx) = channel();
+    caller
+        .run_on_main_thread(move || {
+            let result: Result<QuestionBankBounds, String> = (|| {
+                // Tauri's visible title bar uses a full-size native content view.
+                // The DOM viewport starts in contentLayoutRect, while child
+                // WebViews are positioned from the full NSContentView origin.
+                let window = unsafe { &*(window_ptr as *const NSWindow) };
+                let content_view = window
+                    .contentView()
+                    .ok_or_else(|| "main window has no content view".to_string())?;
+                let parent = content_view.bounds();
+                let layout = window.contentLayoutRect();
+                let left_inset = (layout.origin.x - parent.origin.x).max(0.0);
+                let top_inset =
+                    (parent.size.height - (layout.origin.y - parent.origin.y) - layout.size.height)
+                        .max(0.0);
+                place_question_bank_bounds(
+                    bounds,
+                    left_inset,
+                    top_inset,
+                    layout.size.width,
+                    layout.size.height,
+                )
+            })();
+            let _ = tx.send(result);
+        })
+        .map_err(window_error)?;
+    rx.recv()
+        .map_err(|error| window_error(format!("could not read native content bounds: {error}")))?
+        .map_err(window_error)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn question_bank_native_bounds(
+    _caller: &tauri::Window,
+    bounds: QuestionBankBounds,
+) -> CommandResult<QuestionBankBounds> {
+    Ok(bounds)
+}
+
 #[cfg(test)]
 mod question_bank_tests {
-    use super::{validate_question_bank_bounds, validate_question_bank_url};
+    use super::{
+        place_question_bank_bounds, validate_question_bank_bounds, validate_question_bank_url,
+    };
     use crate::models::QuestionBankBounds;
 
     #[test]
@@ -108,6 +170,25 @@ mod question_bank_tests {
             height: 640.5,
         };
         assert_eq!(validate_question_bank_bounds(bounds).unwrap(), bounds);
+    }
+
+    #[test]
+    fn offsets_and_clips_bounds_to_visible_native_content() {
+        let bounds = QuestionBankBounds {
+            x: 0.0,
+            y: 56.0,
+            width: 1200.0,
+            height: 744.0,
+        };
+        assert_eq!(
+            place_question_bank_bounds(bounds, 0.0, 28.0, 1200.0, 772.0).unwrap(),
+            QuestionBankBounds {
+                x: 0.0,
+                y: 84.0,
+                width: 1200.0,
+                height: 716.0,
+            }
+        );
     }
 
     #[test]
@@ -157,26 +238,55 @@ mod question_bank_tests {
 #[tauri::command]
 pub async fn show_question_bank(
     caller: tauri::Window,
+    state: State<'_, QuestionBankState>,
     input: ShowQuestionBankInput,
 ) -> CommandResult<()> {
     ensure_main_caller(&caller)?;
     let url = validate_question_bank_url(&input.url).map_err(CommandError::from)?;
     let bounds = validate_question_bank_bounds(input.bounds).map_err(CommandError::from)?;
+    let bounds = question_bank_native_bounds(&caller, bounds)?;
+    let origin = question_bank::canonical_origin(&url);
+    let generation = state.configure_session(&origin);
     let app = caller.app_handle();
+    state
+        .ensure_capture_capability(app, &origin)
+        .map_err(CommandError::from)?;
 
-    if let Some(webview) = app.get_webview(QUESTION_BANK_LABEL) {
-        webview
-            .set_bounds(question_bank_rect(bounds))
-            .map_err(window_error)?;
-        webview.show().map_err(window_error)?;
-        webview.set_focus().map_err(window_error)?;
-        return Ok(());
+    if let Some(webview) = app.get_webview(question_bank::WEBVIEW_LABEL) {
+        let reusable = webview
+            .url()
+            .map(|current| question_bank::matches_origin(&current, &origin))
+            .unwrap_or(false);
+        if reusable {
+            webview
+                .set_bounds(question_bank_rect(bounds))
+                .map_err(window_error)?;
+            webview.show().map_err(window_error)?;
+            webview.set_focus().map_err(window_error)?;
+            question_bank::autofill(&webview, &state).map_err(CommandError::from)?;
+            return Ok(());
+        }
+        webview.close().map_err(window_error)?;
     }
 
+    let capture_script =
+        question_bank::capture_script(&origin, generation).map_err(CommandError::from)?;
+    let navigation_origin = origin.clone();
+    let page_origin = origin.clone();
     let webview = caller
         .add_child(
-            WebviewBuilder::new(QUESTION_BANK_LABEL, WebviewUrl::External(url))
-                .on_navigation(is_safe_question_bank_url),
+            WebviewBuilder::new(question_bank::WEBVIEW_LABEL, WebviewUrl::External(url))
+                .initialization_script(capture_script)
+                .on_navigation(move |url| question_bank::matches_origin(url, &navigation_origin))
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .on_page_load(move |webview, payload| {
+                    if payload.event() == PageLoadEvent::Finished
+                        && question_bank::matches_origin(payload.url(), &page_origin)
+                    {
+                        let state = webview.state::<QuestionBankState>();
+                        let _ = question_bank::autofill(&webview, &state);
+                    }
+                }),
             LogicalPosition::new(bounds.x, bounds.y),
             LogicalSize::new(bounds.width, bounds.height),
         )
@@ -193,7 +303,11 @@ pub fn set_question_bank_bounds(
 ) -> CommandResult<()> {
     ensure_main_caller(&caller)?;
     let bounds = validate_question_bank_bounds(input.bounds).map_err(CommandError::from)?;
-    if let Some(webview) = caller.app_handle().get_webview(QUESTION_BANK_LABEL) {
+    let bounds = question_bank_native_bounds(&caller, bounds)?;
+    if let Some(webview) = caller
+        .app_handle()
+        .get_webview(question_bank::WEBVIEW_LABEL)
+    {
         webview
             .set_bounds(question_bank_rect(bounds))
             .map_err(window_error)?;
@@ -204,19 +318,83 @@ pub fn set_question_bank_bounds(
 #[tauri::command]
 pub fn hide_question_bank(caller: tauri::Window) -> CommandResult<()> {
     ensure_main_caller(&caller)?;
-    if let Some(webview) = caller.app_handle().get_webview(QUESTION_BANK_LABEL) {
+    if let Some(webview) = caller
+        .app_handle()
+        .get_webview(question_bank::WEBVIEW_LABEL)
+    {
         webview.hide().map_err(window_error)?;
     }
     Ok(())
 }
 
 #[tauri::command]
-pub fn close_question_bank(caller: tauri::Window) -> CommandResult<()> {
+pub fn close_question_bank(
+    caller: tauri::Window,
+    state: State<'_, QuestionBankState>,
+) -> CommandResult<()> {
     ensure_main_caller(&caller)?;
-    if let Some(webview) = caller.app_handle().get_webview(QUESTION_BANK_LABEL) {
+    if let Some(webview) = caller
+        .app_handle()
+        .get_webview(question_bank::WEBVIEW_LABEL)
+    {
         webview.close().map_err(window_error)?;
     }
+    state.reset_session();
     Ok(())
+}
+
+#[tauri::command]
+pub fn capture_question_bank_login(
+    caller: Webview,
+    state: State<'_, QuestionBankState>,
+    input: CaptureQuestionBankLoginInput,
+) -> CommandResult<QuestionBankCredentialStatus> {
+    let origin = question_bank::authorize_capture_caller(&caller, input.generation)?;
+    state.capture(&origin, input).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn question_bank_credential_status(
+    caller: tauri::Window,
+    state: State<'_, QuestionBankState>,
+    input: QuestionBankUrlInput,
+) -> CommandResult<QuestionBankCredentialStatus> {
+    ensure_main_caller(&caller)?;
+    let url = question_bank::validate_url(&input.url).map_err(CommandError::from)?;
+    state
+        .status(&question_bank::canonical_origin(&url))
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn save_question_bank_credential(
+    caller: tauri::Window,
+    state: State<'_, QuestionBankState>,
+) -> CommandResult<QuestionBankCredentialStatus> {
+    ensure_main_caller(&caller)?;
+    state.save_pending().map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn dismiss_question_bank_credential(
+    caller: tauri::Window,
+    state: State<'_, QuestionBankState>,
+) -> CommandResult<QuestionBankCredentialStatus> {
+    ensure_main_caller(&caller)?;
+    state.dismiss_pending().map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn delete_question_bank_credential(
+    caller: tauri::Window,
+    state: State<'_, QuestionBankState>,
+    input: QuestionBankUrlInput,
+) -> CommandResult<QuestionBankCredentialStatus> {
+    ensure_main_caller(&caller)?;
+    let url = question_bank::validate_url(&input.url).map_err(CommandError::from)?;
+    state
+        .delete(&question_bank::canonical_origin(&url))
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]

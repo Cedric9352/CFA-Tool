@@ -16,6 +16,9 @@ fn accepts_existing_file_inside_repository() {
 fn rejects_absolute_and_parent_paths() {
     assert!(validate_relative(Path::new("../secret.md")).is_err());
     assert!(validate_relative(Path::new("nested/../../secret.md")).is_err());
+    // `C:/secret.md` is a Windows drive-absolute path; on POSIX it is a
+    // legal relative filename and must not be rejected.
+    #[cfg(target_os = "windows")]
     assert!(validate_relative(Path::new("C:/secret.md")).is_err());
     assert!(validate_relative(Path::new("/secret.md")).is_err());
 }

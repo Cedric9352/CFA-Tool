@@ -351,6 +351,17 @@ export interface SetQuestionBankBoundsInput {
   bounds: QuestionBankBounds
 }
 
+export type QuestionBankCredentialPrompt = 'none' | 'save' | 'update'
+
+export interface QuestionBankCredentialStatus {
+  configured: boolean
+  prompt: QuestionBankCredentialPrompt
+}
+
+export interface QuestionBankUrlInput {
+  url: string
+}
+
 export interface StoredSettings {
   ui: LocalUiSettings
   ai: AiConfig
@@ -385,6 +396,10 @@ export interface Backend {
   setQuestionBankBounds(input: SetQuestionBankBoundsInput): Promise<void>
   hideQuestionBank(): Promise<void>
   closeQuestionBank(): Promise<void>
+  questionBankCredentialStatus(input: QuestionBankUrlInput): Promise<QuestionBankCredentialStatus>
+  saveQuestionBankCredential(): Promise<QuestionBankCredentialStatus>
+  dismissQuestionBankCredential(): Promise<QuestionBankCredentialStatus>
+  deleteQuestionBankCredential(input: QuestionBankUrlInput): Promise<QuestionBankCredentialStatus>
   testAiConnection(input: TestAiConnectionInput): Promise<AiConnectionTestResult>
   generateNotes(input: GenerateNotesInput): Promise<GeneratedNote>
   verifyAnswer(input: VerifyAnswerInput): Promise<VerificationResult>

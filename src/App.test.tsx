@@ -112,6 +112,34 @@ describe('App bootstrap and library', () => {
     expect(await screen.findByRole('heading', { name: '每日重点' })).toBeInTheDocument()
   })
 
+  it('offers to save a submitted question bank login without changing the WebView bounds', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
+      question_bank: { name: 'Practice Portal', url: 'https://practice.example.com' },
+    }))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const preview = createPreviewBackend()
+    const backend: Backend = {
+      ...preview,
+      mode: 'tauri',
+      questionBankCredentialStatus: vi.fn().mockResolvedValue({ configured: false, prompt: 'save' }),
+      saveQuestionBankCredential: vi.fn().mockResolvedValue({ configured: true, prompt: 'none' }),
+    }
+    const showQuestionBank = vi.spyOn(backend, 'showQuestionBank')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: 'Practice Portal' }))
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/检测到刚提交的题库账号/)))
+    await waitFor(() => expect(backend.saveQuestionBankCredential).toHaveBeenCalledWith())
+    expect(screen.queryByLabelText(/密码/)).not.toBeInTheDocument()
+    expect(screen.getByRole('main', { name: '题库' })).not.toHaveTextContent('保存登录信息')
+    expect(showQuestionBank).toHaveBeenCalledWith({
+      url: 'https://practice.example.com',
+      bounds: questionBankBounds,
+    })
+  })
+
   it('hides a stale question bank after show resolves following tab leave', async () => {
     const user = userEvent.setup()
     localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
@@ -345,6 +373,27 @@ describe('App feature workflows', () => {
     expect(generateDailyFocus).toHaveBeenCalledWith(expect.objectContaining({ force: false }))
     await user.click(screen.getByRole('button', { name: '重新生成' }))
     await waitFor(() => expect(generateDailyFocus).toHaveBeenCalledWith(expect.objectContaining({ force: true })))
+  })
+
+  it('shows and deletes saved question bank credentials without returning a password to React', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
+      question_bank: { name: 'Practice Portal', url: 'https://practice.example.com' },
+    }))
+    const backend = createPreviewBackend()
+    backend.questionBankCredentialStatus = vi.fn().mockResolvedValue({ configured: true, prompt: 'none' })
+    backend.deleteQuestionBankCredential = vi.fn().mockResolvedValue({ configured: false, prompt: 'none' })
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+    await user.click(screen.getByRole('button', { name: '设置' }))
+
+    expect(await screen.findByText('状态：已保存')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/题库密码/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '删除登录信息' }))
+
+    expect(backend.deleteQuestionBankCredential).toHaveBeenCalledWith({ url: 'https://practice.example.com' })
+    expect(await screen.findByText('状态：未保存')).toBeInTheDocument()
+    expect(screen.getByText('题库登录信息已从系统凭据存储中删除。')).toBeInTheDocument()
   })
 
   it('saves UI/AI settings locally and manages API key without echoing it', async () => {

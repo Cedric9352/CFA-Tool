@@ -118,6 +118,7 @@ export function createPreviewBackend(): Backend {
   let repositories: Repository[] = [{ id: 1, name: 'CFA Notes (preview)', path: 'D:/preview/cfa-notes', created_at: now, updated_at: now }]
   let corrections: Correction[] = []
   let apiKeyConfigured = false
+  let questionBankCredentialConfigured = false
   let dailyHistory: DailyFocusResult[] = [{
     date: '2026-07-28',
     items: [{ title: 'Historical focus: duration', summary: 'Duration measures the first-order sensitivity of a bond price to a change in yield.', title_zh: '历史重点：duration', summary_zh: 'duration 衡量债券价格对 yield 变化的一阶敏感度。', citations: [citation] }],
@@ -198,6 +199,16 @@ export function createPreviewBackend(): Backend {
     setQuestionBankBounds: async () => undefined,
     hideQuestionBank: async () => undefined,
     closeQuestionBank: async () => undefined,
+    questionBankCredentialStatus: async () => ({ configured: questionBankCredentialConfigured, prompt: 'none' }),
+    saveQuestionBankCredential: async () => {
+      questionBankCredentialConfigured = true
+      return { configured: true, prompt: 'none' }
+    },
+    dismissQuestionBankCredential: async () => ({ configured: questionBankCredentialConfigured, prompt: 'none' }),
+    deleteQuestionBankCredential: async () => {
+      questionBankCredentialConfigured = false
+      return { configured: false, prompt: 'none' }
+    },
     testAiConnection: async ({ config }) => ({ model: config.model, latency_ms: 42, detail: 'Browser preview fixture connection succeeded.' }),
     generateNotes: async (input): Promise<GeneratedNote> => ({
       title: `${input.topic} — preview note`,

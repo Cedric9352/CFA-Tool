@@ -1,7 +1,7 @@
 import { Globe2 } from 'lucide-react'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../lib/tauri'
-import type { Backend, QuestionBankBounds } from '../types'
+import type { Backend, QuestionBankBounds, QuestionBankCredentialStatus } from '../types'
 
 interface QuestionBankViewProps {
   backend: Backend
@@ -24,6 +24,8 @@ export function QuestionBankView({ backend, active, url, onError }: QuestionBank
   const operationRef = useRef(Promise.resolve())
   const lastUrlRef = useRef<string | null>(null)
   const mountedRef = useRef(false)
+  const credentialPromptOpenRef = useRef(false)
+  const [credentialStatus, setCredentialStatus] = useState<QuestionBankCredentialStatus | null>(null)
 
   activeRef.current = active
   urlRef.current = url
@@ -33,6 +35,16 @@ export function QuestionBankView({ backend, active, url, onError }: QuestionBank
     return operationRef.current
   }, [onError])
 
+  const refreshCredentialStatus = useCallback(async () => {
+    const currentUrl = urlRef.current.trim()
+    if (backend.mode !== 'tauri' || !currentUrl) return
+    try {
+      setCredentialStatus(await backend.questionBankCredentialStatus({ url: currentUrl }))
+    } catch (error) {
+      onError(errorMessage(error))
+    }
+  }, [backend, onError])
+
   useEffect(() => {
     if (!mountedRef.current) {
       mountedRef.current = true
@@ -41,8 +53,39 @@ export function QuestionBankView({ backend, active, url, onError }: QuestionBank
     }
     if (lastUrlRef.current === url) return
     lastUrlRef.current = url
+    setCredentialStatus(null)
+    credentialPromptOpenRef.current = false
     void enqueue(() => backend.closeQuestionBank())
   }, [backend, enqueue, url])
+
+  useEffect(() => {
+    if (!active || backend.mode !== 'tauri' || !url.trim()) return
+    void refreshCredentialStatus()
+    const timer = window.setInterval(() => void refreshCredentialStatus(), 750)
+    return () => window.clearInterval(timer)
+  }, [active, backend.mode, refreshCredentialStatus, url])
+
+  useEffect(() => {
+    const prompt = credentialStatus?.prompt ?? 'none'
+    if (!active || backend.mode !== 'tauri' || prompt === 'none' || credentialPromptOpenRef.current) return
+
+    credentialPromptOpenRef.current = true
+    const accepted = window.confirm(prompt === 'save'
+      ? '检测到刚提交的题库账号。是否保存到系统凭据存储？后续登录页会自动填入，但不会自动提交。'
+      : '检测到题库账号或密码发生变化。是否更新系统凭据存储中的登录信息？')
+
+    void (async () => {
+      try {
+        setCredentialStatus(accepted
+          ? await backend.saveQuestionBankCredential()
+          : await backend.dismissQuestionBankCredential())
+      } catch (error) {
+        onError(errorMessage(error))
+      } finally {
+        credentialPromptOpenRef.current = false
+      }
+    })()
+  }, [active, backend, credentialStatus?.prompt, onError])
 
   useEffect(() => {
     const container = containerRef.current

@@ -325,6 +325,7 @@ dependencies = [
  "infer",
  "jieba-rs",
  "keyring",
+ "objc2-app-kit",
  "reqwest 0.12.28",
  "rusqlite",
  "serde",
@@ -335,6 +336,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.19",
  "walkdir",
+ "zeroize",
 ]
 
 [[package]]

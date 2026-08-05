@@ -7,11 +7,13 @@ pub mod git;
 pub mod markdown;
 pub mod models;
 pub mod path_safety;
+pub mod question_bank;
 pub mod state_machine;
 
 use close_behavior::CloseBehaviorState;
 use db::Database;
 use models::CloseBehavior;
+use question_bank::QuestionBankState;
 use std::path::{Path, PathBuf};
 use tauri::{
     menu::{Menu, MenuItem},
@@ -119,6 +121,7 @@ pub fn run() {
             })?;
             app.manage(database);
             app.manage(CloseBehaviorState::default());
+            app.manage(QuestionBankState::default());
 
             let show_item = MenuItem::with_id(app, TRAY_SHOW_ID, "显示主窗口", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "退出", true, None::<&str>)?;
@@ -173,6 +176,11 @@ pub fn run() {
             commands::set_question_bank_bounds,
             commands::hide_question_bank,
             commands::close_question_bank,
+            commands::capture_question_bank_login,
+            commands::question_bank_credential_status,
+            commands::save_question_bank_credential,
+            commands::dismiss_question_bank_credential,
+            commands::delete_question_bank_credential,
             commands::default_notes_path,
             commands::add_repository,
             commands::list_repositories,

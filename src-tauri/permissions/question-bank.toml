@@ -1,0 +1,46 @@
+[[permission]]
+identifier = "allow-main-commands"
+description = "Allows the local main webview to invoke CFA Tool application commands."
+commands.allow = [
+  "show_question_bank",
+  "set_question_bank_bounds",
+  "hide_question_bank",
+  "close_question_bank",
+  "question_bank_credential_status",
+  "save_question_bank_credential",
+  "dismiss_question_bank_credential",
+  "delete_question_bank_credential",
+  "default_notes_path",
+  "add_repository",
+  "list_repositories",
+  "remove_repository",
+  "index_repository",
+  "list_documents",
+  "search_documents",
+  "read_document",
+  "read_attachment",
+  "parse_markdown",
+  "git_status",
+  "git_sync",
+  "load_attachment",
+  "create_correction",
+  "transition_correction",
+  "list_corrections",
+  "save_api_key",
+  "delete_api_key",
+  "api_key_status",
+  "close_behavior_status",
+  "set_close_behavior",
+  "generate_notes",
+  "verify_answer",
+  "test_ai_connection",
+  "answer_question",
+  "list_assistant_history",
+  "generate_daily_focus",
+  "list_daily_focus_history",
+]
+
+[[permission]]
+identifier = "allow-capture-question-bank-login"
+description = "Allows only the pinned question-bank webview origin to submit a recognized login form credential to Rust memory."
+commands.allow = ["capture_question_bank_login"]
