@@ -35,6 +35,12 @@ CFA Tool 是一个面向 CFA 学习的本地优先桌面应用。它可以索引
   - 推理等级支持 `low`、`medium`、`high`、`xhigh`、`max`。
   - 提供连接测试按钮。
   - API Key 由系统凭据存储保护，不写入 notes 或 Git 仓库。
+- 题库
+  - 在设置中配置固定的 HTTPS 题库 URL 和名称；只有主动进入主窗口题库 tab 时才联网，tab 不提供地址栏。
+  - 题库内容显示在主窗口内嵌的远程 child WebView 中，首次使用需手动登录；登录 session 由 Windows WebView2 或 macOS WKWebView 管理。
+  - CFA Tool 不保存账号密码，不读取题库页面、Cookie 或 token，也不采集或迁移题目及其他页面数据。
+  - 远程 child WebView 不获得任何 Tauri capability，不能调用 notes、Git、SQLite、API Key 等本地功能。
+  - 切换到其他 tab 时 child WebView 只隐藏并保留页面状态；保存的 URL 变化或清空时关闭旧 child，下次进入题库 tab 再按新 URL 创建。
 - 系统托盘
   - Windows 和 macOS 均提供托盘图标。
   - 可在设置中选择关闭主窗口时“退出应用”或“最小化到托盘”。

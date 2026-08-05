@@ -1,7 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for the main CFA Tool window",
-  "windows": ["main"],
+  "description": "Default capability for the main CFA Tool webview",
+  "local": true,
+  "webviews": ["main"],
   "permissions": ["core:default"]
 }

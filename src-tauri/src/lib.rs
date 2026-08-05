@@ -23,7 +23,7 @@ const TRAY_SHOW_ID: &str = "tray-show";
 const TRAY_QUIT_ID: &str = "tray-quit";
 
 fn show_main_window(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -106,7 +106,7 @@ pub fn default_notes_path(executable: &Path) -> String {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             let executable = std::env::current_exe()?;
             let app_data_dir = app.path().app_data_dir()?;
@@ -169,6 +169,10 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::show_question_bank,
+            commands::set_question_bank_bounds,
+            commands::hide_question_bank,
+            commands::close_question_bank,
             commands::default_notes_path,
             commands::add_repository,
             commands::list_repositories,
@@ -198,6 +202,22 @@ pub fn run() {
             commands::generate_daily_focus,
             commands::list_daily_focus_history,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running CFA Tool");
+        .build(tauri::generate_context!())
+        .expect("error while building CFA Tool");
+
+    app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen {
+            has_visible_windows,
+            ..
+        } = event
+        {
+            if !has_visible_windows {
+                show_main_window(app_handle);
+            }
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app_handle, event);
+    });
 }

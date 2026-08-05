@@ -1,4 +1,4 @@
-export type AppView = 'library' | 'assistant' | 'daily' | 'settings'
+export type AppView = 'library' | 'assistant' | 'daily' | 'question_bank' | 'settings'
 
 export interface CommandError {
   code: string
@@ -330,9 +330,31 @@ export interface LocalUiSettings {
   close_behavior: CloseBehavior
 }
 
+export interface QuestionBankSettings {
+  name: string
+  url: string
+}
+
+export interface QuestionBankBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface ShowQuestionBankInput {
+  url: string
+  bounds: QuestionBankBounds
+}
+
+export interface SetQuestionBankBoundsInput {
+  bounds: QuestionBankBounds
+}
+
 export interface StoredSettings {
   ui: LocalUiSettings
   ai: AiConfig
+  question_bank: QuestionBankSettings
 }
 
 export type BackendMode = 'tauri' | 'browser-preview'
@@ -359,6 +381,10 @@ export interface Backend {
   apiKeyStatus(): Promise<ApiKeyStatus>
   closeBehaviorStatus(): Promise<CloseBehaviorStatus>
   setCloseBehavior(input: SetCloseBehaviorInput): Promise<CloseBehaviorStatus>
+  showQuestionBank(input: ShowQuestionBankInput): Promise<void>
+  setQuestionBankBounds(input: SetQuestionBankBoundsInput): Promise<void>
+  hideQuestionBank(): Promise<void>
+  closeQuestionBank(): Promise<void>
   testAiConnection(input: TestAiConnectionInput): Promise<AiConnectionTestResult>
   generateNotes(input: GenerateNotesInput): Promise<GeneratedNote>
   verifyAnswer(input: VerifyAnswerInput): Promise<VerificationResult>

@@ -152,6 +152,27 @@ CFA Tool 是一个本地优先的 CFA 学习桌面应用：
 - Windows/macOS 都创建系统托盘。选择“最小化到托盘”时关闭主窗口只隐藏窗口；点击托盘图标或菜单“显示主窗口”恢复，托盘菜单“退出”始终调用应用级退出。
 - 关闭行为的运行时状态在 `src-tauri/src/close_behavior.rs`，由前端启动时和设置变化时通过 `set_close_behavior` 同步。
 
+### 3.6 题库
+
+主要文件：
+
+- `src/components/AppNav.tsx`
+- `src/components/QuestionBankView.tsx`
+- `src/components/SettingsView.tsx`
+- `src/lib/settings.ts`
+- `src-tauri/src/commands.rs`
+- `src-tauri/capabilities/default.json`
+
+当前行为：
+
+- 设置中保存题库名称和固定 HTTPS URL；URL 为空时不启用，应用启动时不会自动联网，题库 tab 不提供地址栏。
+- 主导航“题库”是普通主窗口 tab。主动进入时，后端通过 `Window::add_child` 创建或恢复 label 为 `question-bank` 的远程 child WebView，并按 tab 的 CSS logical pixel `DOMRect` 设置位置和尺寸。
+- 切换到其他 tab 时 child WebView 只执行 hide，不 reload、不 close，页面和登录状态保留；保存的 URL 变化（包括清空）会 close 旧 child，下次主动进入时按新 URL 创建。
+- 第一次由用户手动登录；CFA Tool 不保存账号密码，不读取网页 DOM、Cookie、token，也不采集题目或其他页面数据。
+- 登录 session 由平台 WebView 持久 profile 管理，Windows/macOS 之间不共享，通常也不随 portable 目录迁移。
+- `capabilities/default.json` 使用 `local: true` 和 `webviews: ["main"]`；绝不能授权 `question-bank` 或添加 remote capability，否则远程网页可能接触本地后端。
+- 当前实现没有地址栏、多标签、页面采集、自动登录或自定义 popup/new-window 逻辑；导航仅允许无 credentials、带 host 的 HTTPS URL。
+
 ## 4. 数据存储和 portable 行为
 
 主要文件：
@@ -192,6 +213,7 @@ CFA Tool 是一个本地优先的 CFA 学习桌面应用：
 - `library`
 - `assistant`
 - `daily`
+- `question_bank`
 - `settings`
 
 快捷键：
@@ -200,6 +222,7 @@ CFA Tool 是一个本地优先的 CFA 学习桌面应用：
 - `1`：知识库
 - `2`：学习助手
 - `3`：每日重点
+- `4`：题库
 - `,`：设置
 
 样式约定：

@@ -1,0 +1,107 @@
+import { Globe2 } from 'lucide-react'
+import { useCallback, useEffect, useRef } from 'react'
+import { errorMessage } from '../lib/tauri'
+import type { Backend, QuestionBankBounds } from '../types'
+
+interface QuestionBankViewProps {
+  backend: Backend
+  active: boolean
+  url: string
+  onError: (message: string) => void
+}
+
+function boundsFromElement(element: HTMLElement): QuestionBankBounds | null {
+  const { x, y, width, height } = element.getBoundingClientRect()
+  const values = [x, y, width, height]
+  if (values.some((value) => !Number.isFinite(value)) || x < 0 || y < 0 || width <= 0 || height <= 0 || values.some((value) => value > 100_000)) return null
+  return { x, y, width, height }
+}
+
+export function QuestionBankView({ backend, active, url, onError }: QuestionBankViewProps) {
+  const containerRef = useRef<HTMLElement>(null)
+  const activeRef = useRef(active)
+  const urlRef = useRef(url)
+  const operationRef = useRef(Promise.resolve())
+  const lastUrlRef = useRef<string | null>(null)
+  const mountedRef = useRef(false)
+
+  activeRef.current = active
+  urlRef.current = url
+
+  const enqueue = useCallback((operation: () => Promise<void>) => {
+    operationRef.current = operationRef.current.then(operation, operation).catch((error) => onError(errorMessage(error)))
+    return operationRef.current
+  }, [onError])
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true
+      lastUrlRef.current = url
+      return
+    }
+    if (lastUrlRef.current === url) return
+    lastUrlRef.current = url
+    void enqueue(() => backend.closeQuestionBank())
+  }, [backend, enqueue, url])
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (backend.mode !== 'tauri' || !container) return
+
+    let frame = 0
+    let disposed = false
+
+    const sync = () => {
+      frame = 0
+      if (disposed || !activeRef.current) return
+      const currentUrl = urlRef.current.trim()
+      const bounds = boundsFromElement(container)
+      if (!currentUrl || !bounds) return
+      void enqueue(async () => {
+        if (!activeRef.current || urlRef.current.trim() !== currentUrl) return
+        await backend.showQuestionBank({ url: currentUrl, bounds })
+        if (!activeRef.current || urlRef.current.trim() !== currentUrl) await backend.hideQuestionBank()
+      })
+    }
+
+    const scheduleSync = () => {
+      if (frame) cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(sync)
+    }
+
+    const observer = new ResizeObserver(() => {
+      if (!activeRef.current) return
+      if (frame) cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        if (disposed || !activeRef.current) return
+        const bounds = boundsFromElement(container)
+        if (bounds) void enqueue(() => backend.setQuestionBankBounds({ bounds }))
+      })
+    })
+    observer.observe(container)
+
+    if (active) scheduleSync()
+    else void enqueue(() => backend.hideQuestionBank())
+
+    return () => {
+      disposed = true
+      observer.disconnect()
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [active, backend, enqueue])
+
+  return (
+    <main ref={containerRef} className={`${active ? 'flex' : 'hidden'} relative min-h-0 flex-1 bg-canvas`} id={active ? 'main-content' : undefined} aria-label="题库">
+      {backend.mode === 'browser-preview' && (
+        <div className="grid min-h-full w-full place-items-center px-6 text-center">
+          <div className="max-w-md rounded-2xl border border-line bg-panel p-8 shadow-soft">
+            <Globe2 className="mx-auto text-gold" size={28} aria-hidden="true" />
+            <h1 className="mt-4 font-serif text-2xl font-semibold text-ink">题库</h1>
+            <p className="mt-3 text-sm leading-6 text-muted">浏览器预览不会加载第三方页面。桌面应用会在此 tab 内显示系统 WebView，并在离开 tab 时隐藏且保留页面状态。</p>
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}

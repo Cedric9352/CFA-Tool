@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppNav } from './components/AppNav'
 import { AssistantView } from './components/AssistantView'
 import { Brand } from './components/Brand'
 import { DailyView } from './components/DailyView'
 import { LibrarySidebar } from './components/LibrarySidebar'
+import { QuestionBankView } from './components/QuestionBankView'
 import { Reader } from './components/Reader'
 import { SettingsView } from './components/SettingsView'
 import { applySettings, loadSettings, saveSettings } from './lib/settings'
@@ -53,6 +54,16 @@ export default function App({ backend }: AppProps) {
     return () => { active = false }
   }, [backend])
 
+  const selectQuestionBank = useCallback(() => {
+    if (!settings.question_bank.url.trim()) {
+      setBootstrapError('请先在设置中配置题库 URL。')
+      setView('settings')
+      return
+    }
+    setBootstrapError('')
+    setView('question_bank')
+  }, [settings.question_bank.url])
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
@@ -68,11 +79,17 @@ export default function App({ backend }: AppProps) {
       if (event.key === '1') setView('library')
       if (event.key === '2') setView('assistant')
       if (event.key === '3') setView('daily')
+      if (event.key === '4') selectQuestionBank()
       if (event.key === ',') setView('settings')
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [selectQuestionBank])
+
+  const selectView = (nextView: AppView) => {
+    if (nextView === 'question_bank') selectQuestionBank()
+    else setView(nextView)
+  }
 
   const openDocument = async (input: ReadDocumentInput, target?: ScrollTarget | null) => {
     setView('library')
@@ -100,7 +117,7 @@ export default function App({ backend }: AppProps) {
   return (
     <div className="flex h-dvh min-h-[520px] flex-col overflow-hidden bg-canvas text-body">
       <a href="#main-content" className="skip-link">跳到主要内容</a>
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-panel px-3 sm:px-4"><Brand /><AppNav view={view} onChange={setView} /><div className="hidden w-[190px] justify-end text-[10px] uppercase tracking-[0.14em] text-muted md:flex"><span className="inline-flex items-center gap-1.5"><span className={`size-1.5 rounded-full ${backend.mode === 'tauri' ? 'bg-success' : 'bg-gold'}`} />{backend.mode === 'tauri' ? 'Tauri local' : 'Browser preview'}</span></div></header>
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-panel px-3 sm:px-4"><Brand /><AppNav view={view} questionBankName={settings.question_bank.name} onChange={selectView} /><div className="hidden w-[190px] justify-end text-[10px] uppercase tracking-[0.14em] text-muted md:flex"><span className="inline-flex items-center gap-1.5"><span className={`size-1.5 rounded-full ${backend.mode === 'tauri' ? 'bg-success' : 'bg-gold'}`} />{backend.mode === 'tauri' ? 'Tauri local' : 'Browser preview'}</span></div></header>
       {bootstrapError && <div className="border-b border-danger/20 bg-danger/5 px-4 py-2 text-center text-xs text-danger" role="alert">{bootstrapError}</div>}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {view === 'library' && <>
@@ -110,6 +127,7 @@ export default function App({ backend }: AppProps) {
         </>}
         {view === 'assistant' && <AssistantView backend={backend} repositories={bootstrap.repositories} activeDocument={activeDocument} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
         {view === 'daily' && <DailyView backend={backend} repositories={bootstrap.repositories} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
+        <QuestionBankView backend={backend} active={view === 'question_bank'} url={settings.question_bank.url.trim()} onError={setBootstrapError} />
         {view === 'settings' && <SettingsView backend={backend} initialSettings={settings} apiKeyStatus={bootstrap.apiKeyStatus} defaultNotesPath={bootstrap.defaultNotesPath} onSave={(next) => { setSettings(next); saveSettings(next) }} onApiKeyStatusChange={(apiKeyStatus) => setBootstrap((value) => value ? { ...value, apiKeyStatus } : value)} />}
       </div>
     </div>

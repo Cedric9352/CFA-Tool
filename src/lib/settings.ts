@@ -18,6 +18,10 @@ export const defaultSettings: StoredSettings = {
     model: 'local-model',
     reasoning_effort: 'medium',
   },
+  question_bank: {
+    name: '题库',
+    url: '',
+  },
 }
 
 function isReasoningEffort(value: unknown): value is ReasoningEffort {
@@ -32,17 +36,27 @@ export function loadSettings(): StoredSettings {
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
     if (!stored) return defaultSettings
-    const parsed = JSON.parse(stored) as Partial<StoredSettings>
+    const parsed: unknown = JSON.parse(stored)
+    if (typeof parsed !== 'object' || parsed === null) return defaultSettings
+    const storedSettings = parsed as Partial<StoredSettings>
+    const storedQuestionBank = typeof storedSettings.question_bank === 'object' && storedSettings.question_bank !== null
+      ? storedSettings.question_bank as Partial<StoredSettings['question_bank']>
+      : {}
+    const storedQuestionBankName = typeof storedQuestionBank.name === 'string' ? storedQuestionBank.name : defaultSettings.question_bank.name
     return {
       ui: {
         ...defaultSettings.ui,
-        ...parsed.ui,
-        close_behavior: isCloseBehavior(parsed.ui?.close_behavior) ? parsed.ui.close_behavior : 'quit',
+        ...storedSettings.ui,
+        close_behavior: isCloseBehavior(storedSettings.ui?.close_behavior) ? storedSettings.ui.close_behavior : 'quit',
       },
       ai: {
         ...defaultSettings.ai,
-        ...parsed.ai,
-        reasoning_effort: isReasoningEffort(parsed.ai?.reasoning_effort) ? parsed.ai.reasoning_effort : 'medium',
+        ...storedSettings.ai,
+        reasoning_effort: isReasoningEffort(storedSettings.ai?.reasoning_effort) ? storedSettings.ai.reasoning_effort : 'medium',
+      },
+      question_bank: {
+        name: storedQuestionBankName === '网页题库' ? '题库' : storedQuestionBankName,
+        url: typeof storedQuestionBank.url === 'string' ? storedQuestionBank.url : '',
       },
     }
   } catch {

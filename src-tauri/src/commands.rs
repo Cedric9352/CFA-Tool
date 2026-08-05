@@ -5,7 +5,219 @@ use crate::error::{CommandError, CommandResult};
 use crate::git;
 use crate::markdown;
 use crate::models::*;
-use tauri::State;
+use tauri::{
+    LogicalPosition, LogicalSize, Manager, Position, Rect, Size, State, WebviewBuilder, WebviewUrl,
+};
+
+const QUESTION_BANK_LABEL: &str = "question-bank";
+const MAX_QUESTION_BANK_BOUND: f64 = 100_000.0;
+
+fn window_error(error: impl std::fmt::Display) -> CommandError {
+    CommandError {
+        code: "window_error",
+        message: error.to_string(),
+    }
+}
+
+fn ensure_main_caller(caller: &tauri::Window) -> CommandResult<()> {
+    if caller.label() != "main" {
+        return Err(window_error(
+            "question bank commands are restricted to the main window",
+        ));
+    }
+    Ok(())
+}
+
+fn is_safe_question_bank_url(url: &tauri::Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+pub fn validate_question_bank_url(value: &str) -> Result<tauri::Url, crate::error::AppError> {
+    let url = tauri::Url::parse(value.trim()).map_err(|error| {
+        crate::error::AppError::InvalidInput(format!("invalid question bank URL: {error}"))
+    })?;
+    if !is_safe_question_bank_url(&url) {
+        return Err(crate::error::AppError::InvalidInput(
+            "question bank URL must be HTTPS, include a host, and omit credentials".into(),
+        ));
+    }
+    Ok(url)
+}
+
+pub fn validate_question_bank_bounds(
+    bounds: QuestionBankBounds,
+) -> Result<QuestionBankBounds, crate::error::AppError> {
+    let values = [bounds.x, bounds.y, bounds.width, bounds.height];
+    if values.iter().any(|value| !value.is_finite()) {
+        return Err(crate::error::AppError::InvalidInput(
+            "question bank bounds must be finite".into(),
+        ));
+    }
+    if bounds.x < 0.0 || bounds.y < 0.0 || bounds.width <= 0.0 || bounds.height <= 0.0 {
+        return Err(crate::error::AppError::InvalidInput(
+            "question bank bounds must have non-negative coordinates and positive size".into(),
+        ));
+    }
+    if values.iter().any(|value| *value > MAX_QUESTION_BANK_BOUND) {
+        return Err(crate::error::AppError::InvalidInput(format!(
+            "question bank bounds cannot exceed {MAX_QUESTION_BANK_BOUND}"
+        )));
+    }
+    Ok(bounds)
+}
+
+fn question_bank_rect(bounds: QuestionBankBounds) -> Rect {
+    Rect {
+        position: Position::Logical(LogicalPosition::new(bounds.x, bounds.y)),
+        size: Size::Logical(LogicalSize::new(bounds.width, bounds.height)),
+    }
+}
+
+#[cfg(test)]
+mod question_bank_tests {
+    use super::{validate_question_bank_bounds, validate_question_bank_url};
+    use crate::models::QuestionBankBounds;
+
+    #[test]
+    fn accepts_https_and_rejects_unsafe_question_bank_urls() {
+        assert!(validate_question_bank_url("https://practice.example.com/login").is_ok());
+        for value in [
+            "http://practice.example.com",
+            "file:///tmp/question-bank.html",
+            "javascript:alert(1)",
+            "data:text/html,test",
+            "https://user:secret@practice.example.com",
+            "not a url",
+        ] {
+            assert!(
+                validate_question_bank_url(value).is_err(),
+                "URL must be rejected: {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_css_logical_pixel_bounds() {
+        let bounds = QuestionBankBounds {
+            x: 12.5,
+            y: 48.0,
+            width: 1024.25,
+            height: 640.5,
+        };
+        assert_eq!(validate_question_bank_bounds(bounds).unwrap(), bounds);
+    }
+
+    #[test]
+    fn rejects_invalid_question_bank_bounds() {
+        let valid = QuestionBankBounds {
+            x: 0.0,
+            y: 0.0,
+            width: 800.0,
+            height: 600.0,
+        };
+        for bounds in [
+            QuestionBankBounds {
+                x: f64::NAN,
+                ..valid
+            },
+            QuestionBankBounds {
+                y: f64::INFINITY,
+                ..valid
+            },
+            QuestionBankBounds { x: -1.0, ..valid },
+            QuestionBankBounds { y: -1.0, ..valid },
+            QuestionBankBounds {
+                width: 0.0,
+                ..valid
+            },
+            QuestionBankBounds {
+                height: -1.0,
+                ..valid
+            },
+            QuestionBankBounds {
+                width: 100_000.1,
+                ..valid
+            },
+            QuestionBankBounds {
+                height: 100_001.0,
+                ..valid
+            },
+        ] {
+            assert!(
+                validate_question_bank_bounds(bounds).is_err(),
+                "bounds must be rejected: {bounds:?}"
+            );
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn show_question_bank(
+    caller: tauri::Window,
+    input: ShowQuestionBankInput,
+) -> CommandResult<()> {
+    ensure_main_caller(&caller)?;
+    let url = validate_question_bank_url(&input.url).map_err(CommandError::from)?;
+    let bounds = validate_question_bank_bounds(input.bounds).map_err(CommandError::from)?;
+    let app = caller.app_handle();
+
+    if let Some(webview) = app.get_webview(QUESTION_BANK_LABEL) {
+        webview
+            .set_bounds(question_bank_rect(bounds))
+            .map_err(window_error)?;
+        webview.show().map_err(window_error)?;
+        webview.set_focus().map_err(window_error)?;
+        return Ok(());
+    }
+
+    let webview = caller
+        .add_child(
+            WebviewBuilder::new(QUESTION_BANK_LABEL, WebviewUrl::External(url))
+                .on_navigation(is_safe_question_bank_url),
+            LogicalPosition::new(bounds.x, bounds.y),
+            LogicalSize::new(bounds.width, bounds.height),
+        )
+        .map_err(window_error)?;
+    webview.show().map_err(window_error)?;
+    webview.set_focus().map_err(window_error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_question_bank_bounds(
+    caller: tauri::Window,
+    input: SetQuestionBankBoundsInput,
+) -> CommandResult<()> {
+    ensure_main_caller(&caller)?;
+    let bounds = validate_question_bank_bounds(input.bounds).map_err(CommandError::from)?;
+    if let Some(webview) = caller.app_handle().get_webview(QUESTION_BANK_LABEL) {
+        webview
+            .set_bounds(question_bank_rect(bounds))
+            .map_err(window_error)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_question_bank(caller: tauri::Window) -> CommandResult<()> {
+    ensure_main_caller(&caller)?;
+    if let Some(webview) = caller.app_handle().get_webview(QUESTION_BANK_LABEL) {
+        webview.hide().map_err(window_error)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn close_question_bank(caller: tauri::Window) -> CommandResult<()> {
+    ensure_main_caller(&caller)?;
+    if let Some(webview) = caller.app_handle().get_webview(QUESTION_BANK_LABEL) {
+        webview.close().map_err(window_error)?;
+    }
+    Ok(())
+}
 
 #[tauri::command]
 pub fn default_notes_path() -> String {

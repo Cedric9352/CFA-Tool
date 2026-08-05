@@ -6,7 +6,8 @@ CFA Tool 0.1.0 - macOS Apple Silicon portable build
 3. 仅在你确认压缩包来源可信且已核对 SHA256SUMS 后，如仍被隔离属性阻止，可在本目录执行：
    xattr -dr com.apple.quarantine "CFA Tool.app"
 4. 在应用左侧添加本地 notes 仓库并执行“索引”。发行包不包含任何 notes；若本目录存在 notes 文件夹，应用会将它作为建议路径。
-5. 可在设置中选择关闭主窗口时退出应用或最小化到菜单栏托盘；点击托盘图标或“显示主窗口”恢复，托盘菜单“退出”会真正退出应用。
+5. 可在设置中配置固定 HTTPS 题库 URL 和名称；主窗口题库 tab 无地址栏，仅在主动进入时联网。首次需手动登录，CFA Tool 不保存密码、不读取页面、不采集页面数据；登录 session 由系统 WebView 管理，不会随 portable 目录跨 Mac 迁移。远程 child WebView 无 Tauri capability；切换 tab 只隐藏并保留页面状态，修改或清空 URL 后会关闭旧 child，并在下次进入时重建。
+6. 可在设置中选择关闭主窗口时退出应用或最小化到菜单栏托盘；点击托盘图标、Dock 图标或“显示主窗口”恢复，托盘菜单“退出”会真正退出应用。
 
 Portable 数据目录
 - portable.flag 启用便携模式；SQLite 索引、仓库注册、学习助手问答历史、每日重点、勘误和刷题记录写入本目录的 data/cfa-tool.sqlite3，不会写入 CFA Tool.app 内。

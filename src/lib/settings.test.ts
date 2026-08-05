@@ -8,6 +8,8 @@ describe('local settings', () => {
     expect(loadSettings().ai.reasoning_effort).toBe('medium')
     expect(defaultSettings.ui.close_behavior).toBe('quit')
     expect(loadSettings().ui.close_behavior).toBe('quit')
+    expect(defaultSettings.question_bank).toEqual({ name: '题库', url: '' })
+    expect(loadSettings().question_bank).toEqual({ name: '题库', url: '' })
   })
 
   it('migrates missing reasoning effort while preserving existing values', () => {
@@ -19,7 +21,27 @@ describe('local settings', () => {
     expect(loadSettings()).toMatchObject({
       ui: { daily_goal: 90, close_behavior: 'quit' },
       ai: { base_url: 'http://example.test/v1', model: 'legacy-model', reasoning_effort: 'medium' },
+      question_bank: { name: '题库', url: '' },
     })
+  })
+
+  it('migrates the legacy default question bank name but preserves custom names', () => {
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
+      question_bank: { name: '网页题库', url: 'https://practice.example.com' },
+    }))
+    expect(loadSettings().question_bank).toEqual({ name: '题库', url: 'https://practice.example.com' })
+
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
+      question_bank: { name: 'Mock Exams', url: 'https://practice.example.com' },
+    }))
+    expect(loadSettings().question_bank).toEqual({ name: 'Mock Exams', url: 'https://practice.example.com' })
+  })
+
+  it('defends against null and non-object question bank settings', () => {
+    for (const question_bank of [null, 'invalid', 42]) {
+      localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({ question_bank }))
+      expect(loadSettings().question_bank).toEqual({ name: '题库', url: '' })
+    }
   })
 
   it('falls back invalid reasoning and close behavior values', () => {

@@ -358,6 +358,25 @@ pub struct CloseBehaviorStatus {
     pub behavior: CloseBehavior,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct QuestionBankBounds {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ShowQuestionBankInput {
+    pub url: String,
+    pub bounds: QuestionBankBounds,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SetQuestionBankBoundsInput {
+    pub bounds: QuestionBankBounds,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NotesSource {
     pub citation: Citation,

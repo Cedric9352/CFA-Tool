@@ -194,6 +194,10 @@ export function createPreviewBackend(): Backend {
     apiKeyStatus: async (): Promise<ApiKeyStatus> => ({ configured: apiKeyConfigured }),
     closeBehaviorStatus: async () => ({ behavior: 'quit' }),
     setCloseBehavior: async ({ behavior }) => ({ behavior }),
+    showQuestionBank: async () => undefined,
+    setQuestionBankBounds: async () => undefined,
+    hideQuestionBank: async () => undefined,
+    closeQuestionBank: async () => undefined,
     testAiConnection: async ({ config }) => ({ model: config.model, latency_ms: 42, detail: 'Browser preview fixture connection succeeded.' }),
     generateNotes: async (input): Promise<GeneratedNote> => ({
       title: `${input.topic} — preview note`,

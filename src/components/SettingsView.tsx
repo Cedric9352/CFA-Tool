@@ -1,4 +1,4 @@
-import { KeyRound, MonitorCog, Save, ShieldCheck, Sparkles, Trash2, Wifi } from 'lucide-react'
+import { Globe2, KeyRound, MonitorCog, Save, ShieldCheck, Sparkles, Trash2, Wifi } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { errorMessage } from '../lib/tauri'
 import type { AiConnectionTestResult, ApiKeyStatus, Backend, StoredSettings } from '../types'
@@ -36,6 +36,11 @@ export function SettingsView({ backend, initialSettings, apiKeyStatus, defaultNo
     setSaved(false)
     setConnectionResult(null)
     setConnectionError('')
+  }
+
+  const updateQuestionBank = (question_bank: StoredSettings['question_bank']) => {
+    setSettings((value) => ({ ...value, question_bank }))
+    setSaved(false)
   }
 
   const saveKey = async (event: React.FormEvent) => {
@@ -102,6 +107,11 @@ export function SettingsView({ backend, initialSettings, apiKeyStatus, defaultNo
             <SettingRow label="模型" hint="用于学习助手和每日重点；请求会由内置 CFA 限定提示词约束。" inputId="ai-model" controlClass="w-full sm:w-80"><input id="ai-model" required value={settings.ai.model} onChange={(event) => updateAi({ ...settings.ai, model: event.target.value })} className="form-control w-full" aria-label="AI 模型" /></SettingRow>
             <SettingRow label="推理强度" hint="更高强度可能提高复杂问题质量，也会增加延迟和消耗。" inputId="ai-reasoning-effort" controlClass="flex w-full justify-end sm:w-80"><select id="ai-reasoning-effort" value={settings.ai.reasoning_effort} onChange={(event) => updateAi({ ...settings.ai, reasoning_effort: event.target.value as StoredSettings['ai']['reasoning_effort'] })} className="form-control w-full sm:w-48" aria-label="推理强度"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">XHigh</option><option value="max">Max</option></select></SettingRow>
             <SettingRow label="连接测试" hint="使用当前未保存表单配置和后端已保存的 API Key；不会自动保存本地设置。" controlClass="w-full sm:w-80"><div className="flex w-full flex-col items-end" data-testid="connection-test"><button type="button" className="secondary-button w-full sm:w-48" disabled={connectionDisabled} onClick={() => void testConnection()}><Wifi size={14} />{connectionBusy ? '测试中…' : '测试连接'}</button>{connectionResult && <div className="mt-3 w-full rounded-lg border border-success/25 bg-success/5 p-3 text-left text-xs text-body" role="status"><p className="font-semibold text-success">连接成功</p><p className="mt-1">模型：{connectionResult.model}</p><p>延迟：{connectionResult.latency_ms} ms</p><p className="mt-1 break-words text-muted">{connectionResult.detail}</p></div>}{connectionError && <p className="mt-3 w-full rounded-lg border border-danger/25 bg-danger/5 p-3 text-left text-xs text-danger" role="alert">{connectionError}</p>}</div></SettingRow>
+          </SettingsSection>
+          <SettingsSection icon={Globe2} title="题库" description="配置固定的第三方题库 tab；仅在你主动进入时联网。">
+            <SettingRow label="题库名称" hint="用于主导航 tab 和设置中的配置显示。" inputId="question-bank-name" controlClass="w-full sm:w-80"><input id="question-bank-name" value={settings.question_bank.name} onChange={(event) => updateQuestionBank({ ...settings.question_bank, name: event.target.value })} className="form-control w-full" aria-label="题库名称" placeholder="题库" /></SettingRow>
+            <SettingRow label="题库 URL" hint="完整的 HTTPS 地址；留空表示不启用。题库 tab 不提供地址栏。" inputId="question-bank-url" controlClass="w-full sm:w-80"><input id="question-bank-url" type="url" value={settings.question_bank.url} onChange={(event) => updateQuestionBank({ ...settings.question_bank, url: event.target.value })} className="form-control w-full" aria-label="题库 URL" placeholder="https://practice.example.com" /></SettingRow>
+            <div className="py-5 text-xs leading-5 text-muted"><p>首次使用请在题库 tab 中手动登录。CFA Tool 不保存账号或密码，不读取题库页面，也不采集题目或其他页面数据。</p><p className="mt-1">登录 session 由 Windows WebView2 / macOS WKWebView 管理，通常不会随 portable 目录迁移到另一台电脑。</p></div>
           </SettingsSection>
           <SettingsSection icon={ShieldCheck} title="本地工作区" description="管理本地仓库提示；Git 同步在侧栏手动触发。">
             <SettingRow label="建议笔记路径" hint="仅作为添加仓库时的建议值；应用不会自动扫描未添加的目录。"><code className="block max-w-80 break-all rounded-lg bg-canvas p-2 text-[11px] text-muted">{defaultNotesPath || '未发现同级 notes 目录，请手动输入'}</code></SettingRow>

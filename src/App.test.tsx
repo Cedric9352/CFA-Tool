@@ -4,7 +4,19 @@ import App from './App'
 import { createPreviewBackend } from './preview/backend'
 import type { Backend } from './types'
 
+const questionBankBounds = { x: 12, y: 56, width: 960, height: 640 }
+
 function renderApp(backend: Backend = createPreviewBackend()) {
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => window.setTimeout(() => callback(performance.now()), 0))
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((handle) => window.clearTimeout(handle))
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+    ...questionBankBounds,
+    top: questionBankBounds.y,
+    left: questionBankBounds.x,
+    right: questionBankBounds.x + questionBankBounds.width,
+    bottom: questionBankBounds.y + questionBankBounds.height,
+    toJSON: () => ({}),
+  })
   return { backend, ...render(<App backend={backend} />) }
 }
 
@@ -18,6 +30,7 @@ async function openPreviewDocument(user: ReturnType<typeof userEvent.setup>) {
 
 describe('App bootstrap and library', () => {
   beforeEach(() => localStorage.clear())
+  afterEach(() => vi.restoreAllMocks())
 
   it('shows loading until the bootstrap requests resolve in parallel', async () => {
     let resolveRepositories: ((value: Awaited<ReturnType<Backend['listRepositories']>>) => void) | undefined
@@ -71,6 +84,96 @@ describe('App bootstrap and library', () => {
 
     await user.click(screen.getByRole('button', { name: '设置' }))
     expect(screen.getByText('未发现同级 notes 目录，请手动输入')).toBeInTheDocument()
+  })
+
+  it('switches to the configured question bank tab, shows it, and hides it when leaving', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
+      question_bank: { name: 'Practice Portal', url: 'https://practice.example.com' },
+    }))
+    const preview = createPreviewBackend()
+    const backend: Backend = { ...preview, mode: 'tauri' }
+    const showQuestionBank = vi.spyOn(backend, 'showQuestionBank')
+    const hideQuestionBank = vi.spyOn(backend, 'hideQuestionBank')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: 'Practice Portal' }))
+
+    await waitFor(() => expect(showQuestionBank).toHaveBeenCalledWith({
+      url: 'https://practice.example.com',
+      bounds: questionBankBounds,
+    }))
+    expect(screen.getByRole('main', { name: '题库' })).toBeVisible()
+
+    hideQuestionBank.mockClear()
+    await user.click(screen.getByRole('button', { name: '每日重点' }))
+    await waitFor(() => expect(hideQuestionBank).toHaveBeenCalled())
+    expect(await screen.findByRole('heading', { name: '每日重点' })).toBeInTheDocument()
+  })
+
+  it('hides a stale question bank after show resolves following tab leave', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
+      question_bank: { name: 'Practice Portal', url: 'https://practice.example.com' },
+    }))
+    let resolveShow: (() => void) | undefined
+    const preview = createPreviewBackend()
+    const backend: Backend = {
+      ...preview,
+      mode: 'tauri',
+      showQuestionBank: vi.fn(() => new Promise<void>((resolve) => { resolveShow = resolve })),
+    }
+    const hideQuestionBank = vi.spyOn(backend, 'hideQuestionBank')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: 'Practice Portal' }))
+    await waitFor(() => expect(backend.showQuestionBank).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: '每日重点' }))
+    await act(async () => resolveShow?.())
+
+    await waitFor(() => expect(hideQuestionBank).toHaveBeenCalled())
+  })
+
+  it('routes an unconfigured question bank to settings without showing it', async () => {
+    const user = userEvent.setup()
+    const preview = createPreviewBackend()
+    const backend: Backend = { ...preview, mode: 'tauri' }
+    const showQuestionBank = vi.spyOn(backend, 'showQuestionBank')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: '题库' }))
+
+    expect(await screen.findByRole('heading', { name: '设置' })).toBeInTheDocument()
+    expect(screen.getByText('请先在设置中配置题库 URL。')).toBeInTheDocument()
+    expect(showQuestionBank).not.toHaveBeenCalled()
+  })
+
+  it('supports shortcut 4 and rebuilds the child after a saved URL change', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
+      question_bank: { name: 'Practice Portal', url: 'https://a.example.com' },
+    }))
+    const preview = createPreviewBackend()
+    const backend: Backend = { ...preview, mode: 'tauri' }
+    const showQuestionBank = vi.spyOn(backend, 'showQuestionBank')
+    const closeQuestionBank = vi.spyOn(backend, 'closeQuestionBank')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.keyboard('4')
+    await waitFor(() => expect(showQuestionBank).toHaveBeenCalledWith({ url: 'https://a.example.com', bounds: questionBankBounds }))
+    await user.click(screen.getByRole('button', { name: '设置' }))
+    await user.clear(screen.getByLabelText('题库 URL'))
+    await user.type(screen.getByLabelText('题库 URL'), 'https://b.example.com')
+    await user.click(screen.getByRole('button', { name: '保存本地设置' }))
+
+    await waitFor(() => expect(closeQuestionBank).toHaveBeenCalled())
+    showQuestionBank.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Practice Portal' }))
+    await waitFor(() => expect(showQuestionBank).toHaveBeenCalledWith({ url: 'https://b.example.com', bounds: questionBankBounds }))
   })
 
   it('indexes and removes a repository through the backend', async () => {
@@ -156,6 +259,7 @@ describe('App bootstrap and library', () => {
 
 describe('App feature workflows', () => {
   beforeEach(() => localStorage.clear())
+  afterEach(() => vi.restoreAllMocks())
 
   it('answers a pasted exercise with separated notes and model sections', async () => {
     const user = userEvent.setup()
@@ -252,6 +356,9 @@ describe('App feature workflows', () => {
     await screen.findByText('CFA Notes (preview)')
     await user.click(screen.getByRole('button', { name: '设置' }))
 
+    await user.clear(screen.getByLabelText('题库名称'))
+    await user.type(screen.getByLabelText('题库名称'), 'Mock Exams')
+    await user.type(screen.getByLabelText('题库 URL'), 'https://practice.example.com')
     await user.clear(screen.getByLabelText('AI 模型'))
     await user.type(screen.getByLabelText('AI 模型'), 'cfa-local')
     await user.click(screen.getByRole('switch', { name: '启动时打开上次阅读' }))
@@ -261,6 +368,8 @@ describe('App feature workflows', () => {
     expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('cfa-local')
     expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"auto_open_last":false')
     expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"close_behavior":"minimize_to_tray"')
+    expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"name":"Mock Exams"')
+    expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('https://practice.example.com')
 
     const keyInput = screen.getByLabelText('新 API Key')
     await user.type(keyInput, 'top-secret-key')
