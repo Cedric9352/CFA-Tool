@@ -11,7 +11,7 @@ const documentFixture = {
   repository_id: 1,
   relative_path: 'notes/other.md',
   title: 'Real title',
-  content: '# Real title\n\nGraham introduced value investing.\n\nGraham also wrote a book.\n\nGrowth models use g, gross margin, going concern.',
+  content: '# Real title\n\nGraham introduced value investing.\n\nGraham also wrote a book.\n\nA voting **cap** limits one shareholder.\n\nGrowth models use g, gross margin, going concern.',
   content_hash: 'hash',
   mtime_ns: 1,
 }
@@ -63,8 +63,8 @@ describe('FindInPage DOM highlighting', () => {
     const input = await openFind()
 
     await user.type(input, 'g')
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 / 9'))
-    expect(matches(container)).toHaveLength(9)
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 / 10'))
+    expect(matches(container)).toHaveLength(10)
     for (const match of matches(container)) expect(match.textContent?.toLocaleLowerCase()).toBe('g')
 
     await user.type(input, 'raham')
@@ -73,6 +73,29 @@ describe('FindInPage DOM highlighting', () => {
     expect(found).toHaveLength(2)
     expect(found.map((match) => match.textContent)).toEqual(['Graham', 'Graham'])
     expect(container.querySelectorAll(`${MATCH_SELECTOR}:not(.cfa-find-current)`)).toHaveLength(1)
+  })
+
+  it('finds and navigates a phrase split across inline Markdown elements', async () => {
+    const user = userEvent.setup()
+    const { container } = renderReader()
+    await waitFor(() => expect(container.querySelector('strong')).toHaveTextContent('cap'))
+    const input = await openFind()
+    await user.type(input, 'voting cap')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 / 1'))
+
+    const fragments = matches(container)
+    expect(fragments).toHaveLength(2)
+    expect(fragments.map((match) => match.textContent).join('')).toBe('voting cap')
+    expect(fragments[0]).toHaveAttribute('data-cfa-find-match', '0')
+    expect(fragments[1]).toHaveAttribute('data-cfa-find-match', '0')
+    expect(fragments.every((match) => match.classList.contains('cfa-find-current'))).toBe(true)
+    expect(scrollTargets.at(-1)).toBe(fragments[0])
+
+    const initialScrollCount = scrollTargets.length
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('status')).toHaveTextContent('1 / 1')
+    expect(scrollTargets).toHaveLength(initialScrollCount + 1)
+    expect(scrollTargets.at(-1)).toBe(fragments[0])
   })
 
   it('navigates between real match elements with Enter and Shift+Enter', async () => {
