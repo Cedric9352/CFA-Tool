@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
 import { createPreviewBackend } from './preview/backend'
@@ -112,32 +112,49 @@ describe('App bootstrap and library', () => {
     expect(await screen.findByRole('heading', { name: '每日重点' })).toBeInTheDocument()
   })
 
-  it('offers to save a submitted question bank login without changing the WebView bounds', async () => {
+  it('shows a styled credential dialog while hiding the question bank WebView', async () => {
     const user = userEvent.setup()
     localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
       question_bank: { name: 'Practice Portal', url: 'https://practice.example.com' },
     }))
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = vi.spyOn(window, 'confirm')
     const preview = createPreviewBackend()
+    let resolveCredentialStatus: ((value: Awaited<ReturnType<Backend['questionBankCredentialStatus']>>) => void) | undefined
     const backend: Backend = {
       ...preview,
       mode: 'tauri',
-      questionBankCredentialStatus: vi.fn().mockResolvedValue({ configured: false, prompt: 'save' }),
+      questionBankCredentialStatus: vi.fn(() => new Promise<Awaited<ReturnType<Backend['questionBankCredentialStatus']>>>((resolve) => { resolveCredentialStatus = resolve })),
       saveQuestionBankCredential: vi.fn().mockResolvedValue({ configured: true, prompt: 'none' }),
     }
     const showQuestionBank = vi.spyOn(backend, 'showQuestionBank')
+    const hideQuestionBank = vi.spyOn(backend, 'hideQuestionBank')
     renderApp(backend)
     await screen.findByText('CFA Notes (preview)')
 
     await user.click(screen.getByRole('button', { name: 'Practice Portal' }))
-    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/检测到刚提交的题库账号/)))
+    await waitFor(() => expect(showQuestionBank).toHaveBeenCalledOnce())
+    await act(async () => resolveCredentialStatus?.({ configured: false, prompt: 'save' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '保存题库登录信息？' })
+    expect(within(dialog).getByText(/后续登录页会自动填入账号和密码/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/不会将密码发送到 AI 服务/)).toBeInTheDocument()
+    expect(hideQuestionBank).toHaveBeenCalledTimes(2)
+    expect(hideQuestionBank.mock.invocationCallOrder[1]).toBeGreaterThan(showQuestionBank.mock.invocationCallOrder[0])
+    expect(showQuestionBank).toHaveBeenCalledOnce()
+    expect(confirm).not.toHaveBeenCalled()
+
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(backend.saveQuestionBankCredential).toHaveBeenCalledWith())
-    expect(screen.queryByLabelText(/密码/)).not.toBeInTheDocument()
-    expect(screen.getByRole('main', { name: '题库' })).not.toHaveTextContent('保存登录信息')
-    expect(showQuestionBank).toHaveBeenCalledWith({
+    await waitFor(() => expect(showQuestionBank).toHaveBeenCalledTimes(2))
+
+    expect(vi.mocked(backend.saveQuestionBankCredential).mock.invocationCallOrder[0]).toBeGreaterThan(hideQuestionBank.mock.invocationCallOrder[1])
+    expect(showQuestionBank.mock.invocationCallOrder[1]).toBeGreaterThan(vi.mocked(backend.saveQuestionBankCredential).mock.invocationCallOrder[0])
+    expect(showQuestionBank).toHaveBeenLastCalledWith({
       url: 'https://practice.example.com',
       bounds: questionBankBounds,
     })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/密码/)).not.toBeInTheDocument()
   })
 
   it('hides a stale question bank after show resolves following tab leave', async () => {
@@ -238,6 +255,22 @@ describe('App bootstrap and library', () => {
     expect(readDocument).toHaveBeenCalledWith({ repository_id: 1, relative_path: 'Level I/Quantitative Methods/Time Value of Money.md' })
     expect(screen.getByText('Level I/Quantitative Methods/Time Value of Money.md#Compounding^frequency-rule')).toBeInTheDocument()
     expect(screen.getByText(/Match the/)).toBeInTheDocument()
+  })
+
+  it('preserves the knowledge-base scroll position across tab switches', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await openPreviewDocument(user)
+
+    const reader = screen.getByRole('main', { name: '知识库阅读区' })
+    reader.scrollTop = 420
+    await user.click(screen.getByRole('button', { name: '学习助手' }))
+    expect(reader).toHaveClass('hidden')
+
+    await user.click(screen.getByRole('button', { name: '知识库' }))
+    expect(screen.getByRole('main', { name: '知识库阅读区' })).toBe(reader)
+    expect(reader).toHaveClass('block')
+    expect(reader.scrollTop).toBe(420)
   })
 
   it('keeps citation targets unique after an ordinary document open', async () => {

@@ -1,4 +1,4 @@
-import { Globe2 } from 'lucide-react'
+import { Globe2, KeyRound } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../lib/tauri'
 import type { Backend, QuestionBankBounds, QuestionBankCredentialStatus } from '../types'
@@ -26,6 +26,8 @@ export function QuestionBankView({ backend, active, url, onError }: QuestionBank
   const mountedRef = useRef(false)
   const credentialPromptOpenRef = useRef(false)
   const [credentialStatus, setCredentialStatus] = useState<QuestionBankCredentialStatus | null>(null)
+  const [credentialDialog, setCredentialDialog] = useState<QuestionBankCredentialStatus['prompt']>('none')
+  const [credentialBusy, setCredentialBusy] = useState(false)
 
   activeRef.current = active
   urlRef.current = url
@@ -54,6 +56,8 @@ export function QuestionBankView({ backend, active, url, onError }: QuestionBank
     if (lastUrlRef.current === url) return
     lastUrlRef.current = url
     setCredentialStatus(null)
+    setCredentialDialog('none')
+    setCredentialBusy(false)
     credentialPromptOpenRef.current = false
     void enqueue(() => backend.closeQuestionBank())
   }, [backend, enqueue, url])
@@ -67,25 +71,52 @@ export function QuestionBankView({ backend, active, url, onError }: QuestionBank
 
   useEffect(() => {
     const prompt = credentialStatus?.prompt ?? 'none'
+    const currentUrl = url.trim()
     if (!active || backend.mode !== 'tauri' || prompt === 'none' || credentialPromptOpenRef.current) return
 
     credentialPromptOpenRef.current = true
-    const accepted = window.confirm(prompt === 'save'
-      ? '检测到刚提交的题库账号。是否保存到系统凭据存储？后续登录页会自动填入，但不会自动提交。'
-      : '检测到题库账号或密码发生变化。是否更新系统凭据存储中的登录信息？')
+    const stale = () => {
+      if (activeRef.current && urlRef.current.trim() === currentUrl) return false
+      credentialPromptOpenRef.current = false
+      return true
+    }
 
-    void (async () => {
+    void enqueue(async () => {
+      try {
+        if (stale()) return
+        await backend.hideQuestionBank()
+        if (stale()) return
+        setCredentialDialog(prompt)
+      } catch (error) {
+        credentialPromptOpenRef.current = false
+        throw error
+      }
+    })
+  }, [active, backend, credentialStatus?.prompt, enqueue, url])
+
+  const resolveCredentialDialog = useCallback((accepted: boolean) => {
+    const prompt = credentialDialog
+    const currentUrl = urlRef.current.trim()
+    if (prompt === 'none' || credentialBusy || !currentUrl) return
+
+    setCredentialBusy(true)
+    void enqueue(async () => {
       try {
         setCredentialStatus(accepted
           ? await backend.saveQuestionBankCredential()
           : await backend.dismissQuestionBankCredential())
-      } catch (error) {
-        onError(errorMessage(error))
-      } finally {
+        setCredentialDialog('none')
         credentialPromptOpenRef.current = false
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+        if (!activeRef.current || urlRef.current.trim() !== currentUrl) return
+        const bounds = containerRef.current ? boundsFromElement(containerRef.current) : null
+        if (bounds) await backend.showQuestionBank({ url: currentUrl, bounds })
+      } finally {
+        setCredentialBusy(false)
       }
-    })()
-  }, [active, backend, credentialStatus?.prompt, onError])
+    })
+  }, [backend, credentialBusy, credentialDialog, enqueue])
 
   useEffect(() => {
     const container = containerRef.current
@@ -134,6 +165,8 @@ export function QuestionBankView({ backend, active, url, onError }: QuestionBank
     }
   }, [active, backend, enqueue])
 
+  const isSavePrompt = credentialDialog === 'save'
+
   return (
     <main ref={containerRef} className={`${active ? 'flex' : 'hidden'} relative min-h-0 flex-1 bg-canvas`} id={active ? 'main-content' : undefined} aria-label="题库">
       {backend.mode === 'browser-preview' && (
@@ -143,6 +176,29 @@ export function QuestionBankView({ backend, active, url, onError }: QuestionBank
             <h1 className="mt-4 font-serif text-2xl font-semibold text-ink">题库</h1>
             <p className="mt-3 text-sm leading-6 text-muted">浏览器预览不会加载第三方页面。桌面应用会在此 tab 内显示系统 WebView，并在离开 tab 时隐藏且保留页面状态。</p>
           </div>
+        </div>
+      )}
+      {backend.mode === 'tauri' && credentialDialog !== 'none' && (
+        <div className="absolute inset-0 z-30 grid place-items-center bg-canvas/90 px-6 backdrop-blur-sm">
+          <section role="dialog" aria-modal="true" aria-labelledby="question-bank-credential-title" aria-describedby="question-bank-credential-description" className="w-full max-w-md rounded-2xl border border-line bg-panel p-6 shadow-soft">
+            <div className="flex gap-4">
+              <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-canvas text-gold"><KeyRound size={20} aria-hidden="true" /></div>
+              <div className="min-w-0">
+                <p className="eyebrow">题库登录</p>
+                <h2 id="question-bank-credential-title" className="mt-2 font-serif text-2xl font-semibold tracking-tight text-ink">{isSavePrompt ? '保存题库登录信息？' : '更新题库登录信息？'}</h2>
+                <p id="question-bank-credential-description" className="mt-3 text-sm leading-6 text-body">
+                  {isSavePrompt
+                    ? '检测到刚提交的题库账号。保存后，后续登录页会自动填入账号和密码，但不会自动提交。'
+                    : '检测到题库账号或密码发生变化。可以更新系统凭据存储中已保存的登录信息。'}
+                </p>
+                <p className="mt-2 text-xs leading-5 text-muted">凭据仅保存到当前系统的安全凭据存储；CFA Tool 不会将密码发送到 AI 服务或其他服务器。</p>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button type="button" className="secondary-button" disabled={credentialBusy} onClick={() => resolveCredentialDialog(false)}>{isSavePrompt ? '不保存' : '不更新'}</button>
+              <button type="button" className="primary-button min-w-24" disabled={credentialBusy} autoFocus onClick={() => resolveCredentialDialog(true)}>{credentialBusy ? '处理中…' : isSavePrompt ? '保存' : '更新'}</button>
+            </div>
+          </section>
         </div>
       )}
     </main>

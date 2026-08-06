@@ -11,6 +11,7 @@ interface ReaderProps {
   document: DocumentContent | null
   loading: boolean
   sidebarOpen: boolean
+  active?: boolean
   scrollTarget?: { target: ScrollTarget; seq: number } | null
   onOpenSidebar: () => void
 }
@@ -44,7 +45,7 @@ function findScrollTarget(root: HTMLElement, target: ScrollTarget): Element | nu
   return null
 }
 
-export function Reader({ backend, document, loading, sidebarOpen, scrollTarget, onOpenSidebar }: ReaderProps) {
+export function Reader({ backend, document, loading, sidebarOpen, active = true, scrollTarget, onOpenSidebar }: ReaderProps) {
   const [parsed, setParsed] = useState<ParsedMarkdown | null>(null)
   const [parseError, setParseError] = useState('')
   const [findOpen, setFindOpen] = useState(false)
@@ -66,14 +67,14 @@ export function Reader({ backend, document, loading, sidebarOpen, scrollTarget, 
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f' && document) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f' && document && active) {
         event.preventDefault()
         setFindOpen(true)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [document])
+  }, [active, document])
 
   useEffect(() => {
     if (!scrollTarget || !document) return
@@ -94,7 +95,7 @@ export function Reader({ backend, document, loading, sidebarOpen, scrollTarget, 
   }, [scrollTarget, document, parsed])
 
   return (
-    <main className="min-w-0 flex-1 overflow-y-auto bg-canvas" id="main-content">
+    <main className={`${active ? 'block' : 'hidden'} min-w-0 flex-1 overflow-y-auto bg-canvas`} id={active ? 'main-content' : undefined} aria-label="知识库阅读区">
       <div className="sticky top-0 z-20 flex h-12 items-center justify-between border-b border-line bg-canvas/95 px-3 backdrop-blur-md sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
           {!sidebarOpen && <button type="button" className="icon-button" onClick={onOpenSidebar} aria-label="打开知识库侧栏"><Menu size={16} /></button>}

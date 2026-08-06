@@ -120,11 +120,11 @@ export default function App({ backend }: AppProps) {
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-panel px-3 sm:px-4"><Brand /><AppNav view={view} questionBankName={settings.question_bank.name} onChange={selectView} /><div className="hidden w-[190px] justify-end text-[10px] uppercase tracking-[0.14em] text-muted md:flex"><span className="inline-flex items-center gap-1.5"><span className={`size-1.5 rounded-full ${backend.mode === 'tauri' ? 'bg-success' : 'bg-gold'}`} />{backend.mode === 'tauri' ? 'Tauri local' : 'Browser preview'}</span></div></header>
       {bootstrapError && <div className="border-b border-danger/20 bg-danger/5 px-4 py-2 text-center text-xs text-danger" role="alert">{bootstrapError}</div>}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {view === 'library' && <>
+        <div className={`${view === 'library' ? 'flex' : 'hidden'} relative min-h-0 flex-1 overflow-hidden`}>
           {sidebarOpen && <LibrarySidebar backend={backend} repositories={bootstrap.repositories} defaultNotesPath={bootstrap.defaultNotesPath} activeDocument={activeDocument} onRepositoriesChange={(repositories) => setBootstrap((value) => value ? { ...value, repositories } : value)} onOpenDocument={(input, target) => void openDocument(input, target)} onClose={() => setSidebarOpen(false)} />}
-          <Reader backend={backend} document={activeDocument} loading={documentLoading} sidebarOpen={sidebarOpen} scrollTarget={scrollTarget} onOpenSidebar={() => setSidebarOpen(true)} />
+          <Reader backend={backend} document={activeDocument} loading={documentLoading} sidebarOpen={sidebarOpen} active={view === 'library'} scrollTarget={scrollTarget} onOpenSidebar={() => setSidebarOpen(true)} />
           {sidebarOpen && <button type="button" aria-label="关闭浮层" className="pointer-events-none absolute inset-0 z-20 hidden bg-ink/20 max-lg:pointer-events-auto max-lg:block" onClick={() => setSidebarOpen(false)} />}
-        </>}
+        </div>
         {view === 'assistant' && <AssistantView backend={backend} repositories={bootstrap.repositories} activeDocument={activeDocument} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
         {view === 'daily' && <DailyView backend={backend} repositories={bootstrap.repositories} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
         <QuestionBankView backend={backend} active={view === 'question_bank'} url={settings.question_bank.url.trim()} onError={setBootstrapError} />
