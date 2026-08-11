@@ -14,6 +14,9 @@ import type {
   DailyFocusResult,
   DocumentContent,
   DocumentSummary,
+  EnrichFormulasAiInput,
+  Formula,
+  FormulaEnrichReport,
   GenerateDailyFocusInput,
   GenerateNotesInput,
   GeneratedNote,
@@ -24,6 +27,7 @@ import type {
   ListAssistantHistoryInput,
   ListCorrectionsInput,
   ListDailyFocusHistoryInput,
+  ListFormulasInput,
   LoadAttachmentInput,
   ParsedMarkdown,
   ParseMarkdownInput,
@@ -120,6 +124,8 @@ export function createTauriBackend(invoke: InvokeFn = tauriInvoke): Backend {
     listAssistantHistory: (input: ListAssistantHistoryInput) => withInput<AssistantHistoryEntry[]>('list_assistant_history', input),
     generateDailyFocus: (input: GenerateDailyFocusInput) => withInput<DailyFocusResult>('generate_daily_focus', input),
     listDailyFocusHistory: (input: ListDailyFocusHistoryInput) => withInput<DailyFocusResult[]>('list_daily_focus_history', input),
+    listFormulas: (input: ListFormulasInput) => withInput<Formula[]>('list_formulas', input),
+    enrichFormulasAi: (input: EnrichFormulasAiInput) => withInput<FormulaEnrichReport>('enrich_formulas_ai', input),
   }
 }
 

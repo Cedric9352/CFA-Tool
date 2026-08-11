@@ -591,6 +591,15 @@ mod tests {
         assert!(!capture.contains("save_api_key"));
         assert!(!capture.contains("core:default"));
 
+        let main_commands = permissions
+            .split("[[permission]]")
+            .find(|section| section.contains("allow-main-commands"))
+            .unwrap();
+        assert!(main_commands.contains("list_formulas"));
+        assert!(main_commands.contains("enrich_formulas_ai"));
+        assert!(!main_commands.contains("remove_formula"));
+        assert!(!main_commands.contains("scan_formulas_ai"));
+
         let default_capability = include_str!("../capabilities/default.json");
         assert!(default_capability.contains("allow-main-commands"));
         assert!(!default_capability.contains("allow-capture-question-bank-login"));

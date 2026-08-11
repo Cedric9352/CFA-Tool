@@ -3,6 +3,7 @@ pub mod close_behavior;
 pub mod commands;
 pub mod db;
 pub mod error;
+pub mod formulas;
 pub mod git;
 pub mod markdown;
 pub mod models;
@@ -209,6 +210,8 @@ pub fn run() {
             commands::list_assistant_history,
             commands::generate_daily_focus,
             commands::list_daily_focus_history,
+            commands::list_formulas,
+            commands::enrich_formulas_ai,
         ])
         .build(tauri::generate_context!())
         .expect("error while building CFA Tool");

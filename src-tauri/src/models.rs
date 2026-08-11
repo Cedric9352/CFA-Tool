@@ -470,8 +470,45 @@ pub struct AssistantHistoryEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Formula {
+    pub id: i64,
+    pub repository_id: i64,
+    pub relative_path: String,
+    pub heading: Option<String>,
+    pub marker_index: i64,
+    pub source_markdown: String,
+    pub source_hash: String,
+    pub ai_markdown: Option<String>,
+    pub ai_model: Option<String>,
+    pub enriched_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ListFormulasInput {
+    pub repository_id: i64,
+    pub scope: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EnrichFormulasAiInput {
+    pub repository_id: i64,
+    pub scope: String,
+    pub config: AiConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FormulaEnrichReport {
+    pub total: usize,
+    pub completed: usize,
+    pub remaining: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GenerateDailyFocusInput {
     pub repository_id: i64,
+    pub scope: String,
     pub config: AiConfig,
     #[serde(default)]
     pub force: bool,
@@ -480,6 +517,7 @@ pub struct GenerateDailyFocusInput {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ListDailyFocusHistoryInput {
     pub repository_id: i64,
+    pub scope: String,
     pub limit: Option<u32>,
 }
 

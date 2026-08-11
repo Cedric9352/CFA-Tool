@@ -1,4 +1,4 @@
-export type AppView = 'library' | 'assistant' | 'daily' | 'question_bank' | 'settings'
+export type AppView = 'library' | 'assistant' | 'daily' | 'question_bank' | 'formulas' | 'settings'
 
 export interface CommandError {
   code: string
@@ -124,12 +124,19 @@ export interface ParseDiagnostic {
   message: string
 }
 
+export interface MarkdownFormulaMarker {
+  start: number
+  end: number
+  anchor: string
+}
+
 export interface ParsedMarkdown {
   normalized: string
   embeds: MarkdownEmbed[]
   highlights: MarkdownHighlight[]
   block_ids: MarkdownBlockId[]
   property_spans: PropertySpan[]
+  markers?: MarkdownFormulaMarker[]
   diagnostics: ParseDiagnostic[]
 }
 
@@ -289,6 +296,7 @@ export interface AssistantHistoryEntry {
 
 export interface GenerateDailyFocusInput {
   repository_id: number
+  scope: string
   config: AiConfig
   force: boolean
 }
@@ -308,7 +316,40 @@ export interface DailyFocusResult {
 
 export interface ListDailyFocusHistoryInput {
   repository_id: number
+  scope: string
   limit: number | null
+}
+
+export interface Formula {
+  id: number
+  repository_id: number
+  relative_path: string
+  heading: string | null
+  marker_index: number
+  source_markdown: string
+  source_hash: string
+  ai_markdown: string | null
+  ai_model: string | null
+  enriched_at: number | null
+  created_at: number
+  updated_at: number
+}
+
+export interface ListFormulasInput {
+  repository_id: number
+  scope: string
+}
+
+export interface EnrichFormulasAiInput {
+  repository_id: number
+  scope: string
+  config: AiConfig
+}
+
+export interface FormulaEnrichReport {
+  total: number
+  completed: number
+  remaining: number
 }
 
 export type CloseBehavior = 'quit' | 'minimize_to_tray'
@@ -407,4 +448,6 @@ export interface Backend {
   listAssistantHistory(input: ListAssistantHistoryInput): Promise<AssistantHistoryEntry[]>
   generateDailyFocus(input: GenerateDailyFocusInput): Promise<DailyFocusResult>
   listDailyFocusHistory(input: ListDailyFocusHistoryInput): Promise<DailyFocusResult[]>
+  listFormulas(input: ListFormulasInput): Promise<Formula[]>
+  enrichFormulasAi(input: EnrichFormulasAiInput): Promise<FormulaEnrichReport>
 }

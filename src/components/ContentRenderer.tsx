@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Markdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
@@ -118,6 +118,25 @@ export function InlineContentRenderer({ content }: { content: string }) {
       {content}
     </Markdown>
   )
+}
+
+export function ParsedContentRenderer({ content, backend, repositoryId, documentPath, repairProseMath = false }: Omit<ContentRendererProps, 'parsed'>) {
+  const [parsed, setParsed] = useState<ParsedMarkdown | null>(null)
+  const [failed, setFailed] = useState(false)
+  const requestKey = useMemo(() => `${repositoryId ?? ''}:${documentPath ?? ''}:${content}`, [content, documentPath, repositoryId])
+
+  useEffect(() => {
+    let active = true
+    setParsed(null)
+    setFailed(false)
+    if (!backend) return () => { active = false }
+    void backend.parseMarkdown({ markdown: content })
+      .then((result) => { if (active) setParsed(result) })
+      .catch(() => { if (active) setFailed(true) })
+    return () => { active = false }
+  }, [backend, content, requestKey])
+
+  return <ContentRenderer content={content} parsed={failed ? null : parsed} backend={backend} repositoryId={repositoryId} documentPath={documentPath} repairProseMath={repairProseMath} />
 }
 
 export function ContentRenderer({ content, parsed, backend, repositoryId, documentPath, repairProseMath = false }: ContentRendererProps) {

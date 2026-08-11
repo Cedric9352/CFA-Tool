@@ -700,17 +700,17 @@ pub async fn generate_daily_focus(
     let date = database.current_date().map_err(CommandError::from)?;
     if !input.force {
         if let Some(cached) = database
-            .get_daily_focus(input.repository_id, &date)
+            .get_daily_focus(input.repository_id, &input.scope, &date)
             .map_err(CommandError::from)?
         {
             return Ok(cached);
         }
     }
     let history = database
-        .list_daily_focus(input.repository_id, 365)
+        .list_daily_focus(input.repository_id, &input.scope, 365)
         .map_err(CommandError::from)?;
     let sources = database
-        .daily_focus_sources(input.repository_id, 20)
+        .daily_focus_sources(input.repository_id, &input.scope, 20)
         .map_err(CommandError::from)?;
     if sources.is_empty() {
         return Err(CommandError::from(crate::error::AppError::NotFound(
@@ -721,7 +721,7 @@ pub async fn generate_daily_focus(
         .await
         .map_err(CommandError::from)?;
     database
-        .save_daily_focus(input.repository_id, &result)
+        .save_daily_focus(input.repository_id, &input.scope, &result)
         .map_err(CommandError::from)?;
     Ok(result)
 }
@@ -732,6 +732,65 @@ pub fn list_daily_focus_history(
     input: ListDailyFocusHistoryInput,
 ) -> CommandResult<Vec<DailyFocusResult>> {
     database
-        .list_daily_focus(input.repository_id, input.limit.unwrap_or(30))
+        .list_daily_focus(input.repository_id, &input.scope, input.limit.unwrap_or(30))
         .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn list_formulas(
+    database: State<'_, Database>,
+    input: ListFormulasInput,
+) -> CommandResult<Vec<Formula>> {
+    database
+        .list_formulas(input.repository_id, &input.scope)
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn enrich_formulas_ai(
+    database: State<'_, Database>,
+    input: EnrichFormulasAiInput,
+) -> CommandResult<FormulaEnrichReport> {
+    let pending = database
+        .pending_formulas(input.repository_id, &input.scope)
+        .map_err(CommandError::from)?;
+    if pending.is_empty() {
+        return Ok(FormulaEnrichReport {
+            total: 0,
+            completed: 0,
+            remaining: 0,
+        });
+    }
+    let entries: Vec<(i64, String, String)> = pending
+        .iter()
+        .map(|formula| {
+            (
+                formula.id,
+                formula.relative_path.clone(),
+                formula.source_markdown.clone(),
+            )
+        })
+        .collect();
+    let total = entries.len();
+    let enriched = ai::enrich_formulas(&input.config, &entries)
+        .await
+        .map_err(CommandError::from)?;
+    let mut completed = 0;
+    for (id, markdown) in enriched {
+        database
+            .save_formula_ai(
+                input.repository_id,
+                &input.scope,
+                id,
+                &markdown,
+                &input.config.model,
+            )
+            .map_err(CommandError::from)?;
+        completed += 1;
+    }
+    Ok(FormulaEnrichReport {
+        total,
+        completed,
+        remaining: total - completed,
+    })
 }

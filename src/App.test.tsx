@@ -252,8 +252,8 @@ describe('App bootstrap and library', () => {
 
     await openPreviewDocument(user)
     expect(searchDocuments).toHaveBeenCalledWith({ repository_id: 1, query: 'present', limit: 50 })
-    expect(readDocument).toHaveBeenCalledWith({ repository_id: 1, relative_path: 'Level I/Quantitative Methods/Time Value of Money.md' })
-    expect(screen.getByText('Level I/Quantitative Methods/Time Value of Money.md#Compounding^frequency-rule')).toBeInTheDocument()
+    expect(readDocument).toHaveBeenCalledWith({ repository_id: 1, relative_path: 'CFA L2/Quantitative Methods/Time Value of Money.md' })
+    expect(screen.getByText('CFA L2/Quantitative Methods/Time Value of Money.md#Compounding^frequency-rule')).toBeInTheDocument()
     expect(screen.getByText(/Match the/)).toBeInTheDocument()
   })
 
@@ -271,6 +271,29 @@ describe('App bootstrap and library', () => {
     expect(screen.getByRole('main', { name: '知识库阅读区' })).toBe(reader)
     expect(reader).toHaveClass('block')
     expect(reader.scrollTop).toBe(420)
+  })
+
+  it('preserves the formula scroll position when returning from the question bank', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
+      question_bank: { name: 'Practice Portal', url: 'https://practice.example.com' },
+    }))
+    const preview = createPreviewBackend()
+    renderApp({ ...preview, mode: 'tauri' })
+    await screen.findByText('CFA Notes (preview)')
+
+    await user.click(screen.getByRole('button', { name: '公式' }))
+    await screen.findByRole('heading', { name: 'Time Value of Money', level: 2 })
+    const formulas = screen.getByRole('main', { name: '公式速查区' })
+    formulas.scrollTop = 560
+
+    await user.click(screen.getByRole('button', { name: 'Practice Portal' }))
+    expect(formulas).toHaveClass('hidden')
+
+    await user.click(screen.getByRole('button', { name: '公式' }))
+    expect(screen.getByRole('main', { name: '公式速查区' })).toBe(formulas)
+    expect(formulas).toHaveClass('block')
+    expect(formulas.scrollTop).toBe(560)
   })
 
   it('keeps citation targets unique after an ordinary document open', async () => {
@@ -400,12 +423,14 @@ describe('App feature workflows', () => {
     await screen.findByText('CFA Notes (preview)')
 
     await user.click(screen.getByRole('button', { name: '每日重点' }))
-    expect(await screen.findByText('每日重点 10')).toBeInTheDocument()
+    expect(await screen.findByText('CFA L2 每日重点 10')).toBeInTheDocument()
+    expect(screen.getByText('CFA L2 10 条')).toBeInTheDocument()
+    expect(screen.queryByText(/全科/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'English' }))
-    expect(await screen.findByText('Daily focus 10')).toBeInTheDocument()
-    expect(generateDailyFocus).toHaveBeenCalledWith(expect.objectContaining({ force: false }))
+    expect(await screen.findByText('CFA L2 daily focus 10')).toBeInTheDocument()
+    expect(generateDailyFocus).toHaveBeenCalledWith(expect.objectContaining({ scope: 'CFA L2', force: false }))
     await user.click(screen.getByRole('button', { name: '重新生成' }))
-    await waitFor(() => expect(generateDailyFocus).toHaveBeenCalledWith(expect.objectContaining({ force: true })))
+    await waitFor(() => expect(generateDailyFocus).toHaveBeenCalledWith(expect.objectContaining({ scope: 'CFA L2', force: true })))
   })
 
   it('shows and deletes saved question bank credentials without returning a password to React', async () => {

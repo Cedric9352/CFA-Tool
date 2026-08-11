@@ -14,6 +14,11 @@ async function openView(user: ReturnType<typeof userEvent.setup>, name: '学习�
   await user.click(screen.getByRole('button', { name }))
 }
 
+async function selectDailyScope(user: ReturnType<typeof userEvent.setup>, scope: string) {
+  await user.click(screen.getByRole('button', { name: '每日重点 CFA Level' }))
+  await user.click(screen.getByRole('option', { name: scope }))
+}
+
 describe('assistant image input', () => {
   beforeEach(() => localStorage.clear())
 
@@ -91,25 +96,81 @@ describe('daily history', () => {
 
     await user.click(screen.getByRole('tab', { name: '历史' }))
     expect(await screen.findByText('历史重点：duration')).toBeInTheDocument()
-    expect(listHistory).toHaveBeenCalledWith({ repository_id: 1, limit: 365 })
+    expect(screen.getByRole('button', { name: '每日重点 CFA Level' })).toHaveTextContent('CFA L2')
+    expect(listHistory).toHaveBeenCalledWith({ repository_id: 1, scope: 'CFA L2', limit: 365 })
 
     await user.type(screen.getByRole('searchbox', { name: '搜索历史重点' }), '不存在')
-    expect(screen.getByText('没有匹配的历史重点。')).toBeInTheDocument()
+    expect(screen.getByText('当前 CFA L2 没有匹配的历史重点。')).toBeInTheDocument()
     await user.clear(screen.getByRole('searchbox', { name: '搜索历史重点' }))
     await user.selectOptions(screen.getByLabelText('历史日期'), '2026-07-28')
     expect(screen.getByText('历史重点：duration')).toBeInTheDocument()
   })
 
-  it('refreshes history after generating today focus', async () => {
+  it('refreshes history after generating today focus within the selected scope', async () => {
     const user = userEvent.setup()
     const { backend } = renderApp((value) => { value.apiKeyStatus = async () => ({ configured: true }) })
+    const generate = vi.spyOn(backend, 'generateDailyFocus')
     const listHistory = vi.spyOn(backend, 'listDailyFocusHistory')
     await openView(user, '每日重点')
 
-    expect(await screen.findByText('每日重点 10')).toBeInTheDocument()
+    expect(await screen.findByText('CFA L2 每日重点 10')).toBeInTheDocument()
+    expect(generate).toHaveBeenCalledWith(expect.objectContaining({ repository_id: 1, scope: 'CFA L2', force: false }))
     await waitFor(() => expect(listHistory.mock.calls.length).toBeGreaterThanOrEqual(2))
     await user.click(screen.getByRole('tab', { name: '历史' }))
-    expect(await screen.findByText('每日重点 10')).toBeInTheDocument()
+    expect(await screen.findByText('CFA L2 每日重点 10')).toBeInTheDocument()
+  })
+
+  it('switches daily history and citations to CFA L3 without leaking L2 data', async () => {
+    const user = userEvent.setup()
+    const { backend } = renderApp()
+    const listHistory = vi.spyOn(backend, 'listDailyFocusHistory')
+    await openView(user, '每日重点')
+
+    await screen.findByRole('button', { name: '每日重点 CFA Level' })
+    await selectDailyScope(user, 'CFA L3')
+    await user.click(screen.getByRole('tab', { name: '历史' }))
+    expect(await screen.findByText('历史重点：资产配置')).toBeInTheDocument()
+    expect(screen.queryByText('历史重点：duration')).not.toBeInTheDocument()
+    expect(listHistory).toHaveBeenLastCalledWith({ repository_id: 1, scope: 'CFA L3', limit: 365 })
+    expect(screen.getByRole('button', { name: '来源：CFA L3/Portfolio Management.md#Asset Allocation' })).toBeInTheDocument()
+  })
+
+  it('does not auto-generate or load history when no scope exists', async () => {
+    const user = userEvent.setup()
+    const { backend } = renderApp((value) => {
+      value.apiKeyStatus = async () => ({ configured: true })
+      value.listDocuments = vi.fn().mockResolvedValue([{ repository_id: 1, relative_path: 'README.md', title: 'README' }])
+    })
+    const generate = vi.spyOn(backend, 'generateDailyFocus')
+    const listHistory = vi.spyOn(backend, 'listDailyFocusHistory')
+    await openView(user, '每日重点')
+
+    expect(await screen.findByText(/未发现一级 CFA Level 目录/)).toBeInTheDocument()
+    expect(generate).not.toHaveBeenCalled()
+    expect(listHistory).not.toHaveBeenCalled()
+  })
+
+  it('ignores a stale daily generation after switching scope', async () => {
+    const user = userEvent.setup()
+    let resolveL2: ((value: Awaited<ReturnType<ReturnType<typeof createPreviewBackend>['generateDailyFocus']>>) => void) | undefined
+    const { backend } = renderApp((value) => {
+      value.apiKeyStatus = async () => ({ configured: true })
+      const originalGenerate = value.generateDailyFocus
+      value.generateDailyFocus = vi.fn((input) => input.scope === 'CFA L2'
+        ? new Promise<Awaited<ReturnType<typeof originalGenerate>>>((resolve) => { resolveL2 = resolve })
+        : originalGenerate(input))
+    })
+    const listHistory = vi.spyOn(backend, 'listDailyFocusHistory')
+    await openView(user, '每日重点')
+
+    await screen.findByRole('button', { name: '每日重点 CFA Level' })
+    await selectDailyScope(user, 'CFA L3')
+    expect(await screen.findByText('CFA L3 每日重点 10')).toBeInTheDocument()
+    const historyCallsBeforeStaleResolve = listHistory.mock.calls.length
+    resolveL2?.({ date: '2026-07-29', items: [{ title: 'stale', summary: 'stale', title_zh: '旧 L2 结果', summary_zh: '旧结果', citations: [] }] })
+    await waitFor(() => expect(screen.queryByText('旧 L2 结果')).not.toBeInTheDocument())
+    expect(listHistory.mock.calls.length).toBe(historyCallsBeforeStaleResolve)
+    expect(screen.getByText('CFA L3 每日重点 10')).toBeInTheDocument()
   })
 
   it('shows filtered/total history counts and per-date item counts', async () => {
@@ -124,7 +185,7 @@ describe('daily history', () => {
 
     await user.type(screen.getByRole('searchbox', { name: '搜索历史重点' }), '不存在')
     expect(screen.getByText('当前 0 条 / 共 1 条')).toBeInTheDocument()
-    expect(screen.getByText('没有匹配的历史重点。')).toBeInTheDocument()
+    expect(screen.getByText('当前 CFA L2 没有匹配的历史重点。')).toBeInTheDocument()
   })
 })
 

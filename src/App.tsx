@@ -3,6 +3,7 @@ import { AppNav } from './components/AppNav'
 import { AssistantView } from './components/AssistantView'
 import { Brand } from './components/Brand'
 import { DailyView } from './components/DailyView'
+import { FormulaView } from './components/FormulaView'
 import { LibrarySidebar } from './components/LibrarySidebar'
 import { QuestionBankView } from './components/QuestionBankView'
 import { Reader } from './components/Reader'
@@ -31,8 +32,10 @@ export default function App({ backend }: AppProps) {
   const [scrollTarget, setScrollTarget] = useState<{ target: ScrollTarget; seq: number } | null>(null)
   const scrollSequence = useRef(0)
   const [settings, setSettings] = useState<StoredSettings>(() => loadSettings())
+  const [formulasVisited, setFormulasVisited] = useState(false)
 
   useEffect(() => applySettings(settings), [settings])
+  useEffect(() => { if (view === 'formulas') setFormulasVisited(true) }, [view])
 
   useEffect(() => {
     void backend.setCloseBehavior({ behavior: settings.ui.close_behavior })
@@ -80,6 +83,7 @@ export default function App({ backend }: AppProps) {
       if (event.key === '2') setView('assistant')
       if (event.key === '3') setView('daily')
       if (event.key === '4') selectQuestionBank()
+      if (event.key === '5') setView('formulas')
       if (event.key === ',') setView('settings')
     }
     window.addEventListener('keydown', onKeyDown)
@@ -128,6 +132,7 @@ export default function App({ backend }: AppProps) {
         {view === 'assistant' && <AssistantView backend={backend} repositories={bootstrap.repositories} activeDocument={activeDocument} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
         {view === 'daily' && <DailyView backend={backend} repositories={bootstrap.repositories} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
         <QuestionBankView backend={backend} active={view === 'question_bank'} url={settings.question_bank.url.trim()} onError={setBootstrapError} />
+        {formulasVisited && <FormulaView backend={backend} repositories={bootstrap.repositories} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} active={view === 'formulas'} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
         {view === 'settings' && <SettingsView backend={backend} initialSettings={settings} apiKeyStatus={bootstrap.apiKeyStatus} defaultNotesPath={bootstrap.defaultNotesPath} onSave={(next) => { setSettings(next); saveSettings(next) }} onApiKeyStatusChange={(apiKeyStatus) => setBootstrap((value) => value ? { ...value, apiKeyStatus } : value)} />}
       </div>
     </div>

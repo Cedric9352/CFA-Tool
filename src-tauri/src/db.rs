@@ -3,7 +3,8 @@ use crate::models::{
     AddRepositoryInput, AnswerQuestionResult, AssistantHistoryEntry, AssistantRequestKind,
     AttachmentContent, AttemptResult, ChoiceQuestion, Citation, Correction, CorrectionAction,
     CorrectionState, CreateCorrectionInput, CreateQuestionInput, DailyFocusResult, DocumentContent,
-    DocumentSummary, IndexReport, NotesSource, QuizStats, Repository, SearchHit, SearchInput,
+    DocumentSummary, Formula, IndexReport, NotesSource, QuizStats, Repository, SearchHit,
+    SearchInput,
 };
 use crate::path_safety::{canonical_repository, display_path, relative_slash_path};
 use crate::state_machine;
@@ -354,6 +355,7 @@ impl Database {
                 report.deleted += 1;
             }
         }
+        reconcile_formulas(&transaction, repository_id)?;
         transaction.execute(
             "UPDATE repositories SET updated_at = ?1 WHERE id = ?2",
             params![now_timestamp()?, repository_id],
@@ -509,9 +511,11 @@ impl Database {
     pub fn daily_focus_sources(
         &self,
         repository_id: i64,
+        scope: &str,
         limit: u32,
     ) -> AppResult<Vec<NotesSource>> {
-        let history = self.list_daily_focus(repository_id, 365)?;
+        let scope = validate_scope(scope)?;
+        let history = self.list_daily_focus(repository_id, scope, 365)?;
         let mut last_used_by_path = HashMap::new();
         for result in &history {
             for item in &result.items {
@@ -530,10 +534,12 @@ impl Database {
 
         let connection = self.lock()?;
         let mut statement = connection.prepare(
-            "SELECT relative_path, title, substr(content, 1, 1200) FROM documents WHERE repository_id = ?1 ORDER BY relative_path",
+            "SELECT relative_path, title, substr(content, 1, 1200) FROM documents
+             WHERE repository_id = ?1 AND substr(relative_path, 1, length(?2) + 1) = ?2 || '/'
+             ORDER BY relative_path",
         )?;
         let mut sources = statement
-            .query_map(params![repository_id], |row| {
+            .query_map(params![repository_id, scope], |row| {
                 let title: String = row.get(1)?;
                 Ok(NotesSource {
                     citation: Citation {
@@ -570,14 +576,16 @@ impl Database {
     pub fn get_daily_focus(
         &self,
         repository_id: i64,
+        scope: &str,
         date: &str,
     ) -> AppResult<Option<DailyFocusResult>> {
         self.repository(repository_id)?;
+        let scope = validate_scope(scope)?;
         let connection = self.lock()?;
         let json = connection
             .query_row(
-                "SELECT items_json FROM daily_focus WHERE repository_id = ?1 AND date = ?2",
-                params![repository_id, date],
+                "SELECT items_json FROM daily_focus WHERE repository_id = ?1 AND scope = ?2 AND date = ?3",
+                params![repository_id, scope, date],
                 |row| row.get::<_, String>(0),
             )
             .optional()?;
@@ -585,15 +593,22 @@ impl Database {
             .transpose()
     }
 
-    pub fn save_daily_focus(&self, repository_id: i64, result: &DailyFocusResult) -> AppResult<()> {
+    pub fn save_daily_focus(
+        &self,
+        repository_id: i64,
+        scope: &str,
+        result: &DailyFocusResult,
+    ) -> AppResult<()> {
         self.repository(repository_id)?;
+        let scope = validate_scope(scope)?;
         let connection = self.lock()?;
         connection.execute(
-            "INSERT INTO daily_focus (repository_id, date, items_json, created_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(repository_id, date) DO UPDATE SET items_json = excluded.items_json, created_at = excluded.created_at",
+            "INSERT INTO daily_focus (repository_id, scope, date, items_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(repository_id, scope, date) DO UPDATE SET items_json = excluded.items_json, created_at = excluded.created_at",
             params![
                 repository_id,
+                scope,
                 result.date,
                 serde_json::to_string(result)?,
                 now_timestamp()?
@@ -605,16 +620,18 @@ impl Database {
     pub fn list_daily_focus(
         &self,
         repository_id: i64,
+        scope: &str,
         limit: u32,
     ) -> AppResult<Vec<DailyFocusResult>> {
         self.repository(repository_id)?;
+        let scope = validate_scope(scope)?;
         let connection = self.lock()?;
         let mut statement = connection.prepare(
-            "SELECT items_json FROM daily_focus WHERE repository_id = ?1 ORDER BY date DESC LIMIT ?2",
+            "SELECT items_json FROM daily_focus WHERE repository_id = ?1 AND scope = ?2 ORDER BY date DESC LIMIT ?3",
         )?;
         let results = statement
             .query_map(
-                params![repository_id, i64::from(limit.clamp(1, 365))],
+                params![repository_id, scope, i64::from(limit.clamp(1, 365))],
                 |row| {
                     let json: String = row.get(0)?;
                     json_from_sql(&json)
@@ -622,6 +639,71 @@ impl Database {
             )?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(results)
+    }
+
+    pub fn list_formulas(&self, repository_id: i64, scope: &str) -> AppResult<Vec<Formula>> {
+        self.repository(repository_id)?;
+        let scope = validate_scope(scope)?;
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, repository_id, relative_path, heading, marker_index, source_markdown, source_hash,
+                    ai_markdown, ai_model, enriched_at, created_at, updated_at
+             FROM formulas
+             WHERE repository_id = ?1 AND substr(relative_path, 1, length(?2) + 1) = ?2 || '/'
+             ORDER BY relative_path, marker_index",
+        )?;
+        let formulas = statement
+            .query_map(params![repository_id, scope], formula_from_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(formulas)
+    }
+
+    /// Formulas that still need an AI-enriched explanation.
+    pub fn pending_formulas(&self, repository_id: i64, scope: &str) -> AppResult<Vec<Formula>> {
+        self.repository(repository_id)?;
+        let scope = validate_scope(scope)?;
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, repository_id, relative_path, heading, marker_index, source_markdown, source_hash,
+                    ai_markdown, ai_model, enriched_at, created_at, updated_at
+             FROM formulas
+             WHERE repository_id = ?1 AND substr(relative_path, 1, length(?2) + 1) = ?2 || '/'
+                   AND ai_markdown IS NULL
+             ORDER BY relative_path, marker_index",
+        )?;
+        let formulas = statement
+            .query_map(params![repository_id, scope], formula_from_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(formulas)
+    }
+
+    pub fn save_formula_ai(
+        &self,
+        repository_id: i64,
+        scope: &str,
+        formula_id: i64,
+        markdown: &str,
+        model: &str,
+    ) -> AppResult<()> {
+        self.repository(repository_id)?;
+        let scope = validate_scope(scope)?;
+        if markdown.trim().is_empty() {
+            return Err(AppError::InvalidInput(
+                "formula AI markdown cannot be empty".into(),
+            ));
+        }
+        let now = now_timestamp()?;
+        let connection = self.lock()?;
+        let changed = connection.execute(
+            "UPDATE formulas SET ai_markdown = ?1, ai_model = ?2, enriched_at = ?3, updated_at = ?3
+             WHERE id = ?4 AND repository_id = ?5
+                   AND substr(relative_path, 1, length(?6) + 1) = ?6 || '/'",
+            params![markdown, model, now, formula_id, repository_id, scope],
+        )?;
+        if changed != 1 {
+            return Err(AppError::NotFound(format!("formula {formula_id}")));
+        }
+        Ok(())
     }
 
     pub fn create_correction(&self, input: CreateCorrectionInput) -> AppResult<Correction> {
@@ -866,6 +948,94 @@ impl Database {
     }
 }
 
+/// Rebuild the marked-formula index for a repository after its documents were
+/// re-indexed. AI enrichment is preserved per (relative_path, source_hash);
+/// entries whose source changed lose it.
+fn reconcile_formulas(transaction: &Transaction<'_>, repository_id: i64) -> AppResult<()> {
+    let preserved = {
+        let mut statement = transaction.prepare(
+            "SELECT relative_path, source_hash, ai_markdown, ai_model, enriched_at
+             FROM formulas WHERE repository_id = ?1 AND ai_markdown IS NOT NULL",
+        )?;
+        let rows =
+            statement
+                .query_map([repository_id], |row| {
+                    Ok((
+                        (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                        (
+                            row.get::<_, Option<String>>(2)?,
+                            row.get::<_, Option<String>>(3)?,
+                            row.get::<_, Option<i64>>(4)?,
+                        ),
+                    ))
+                })?
+                .collect::<Result<
+                    HashMap<(String, String), (Option<String>, Option<String>, Option<i64>)>,
+                    _,
+                >>()?;
+        rows
+    };
+    transaction.execute(
+        "DELETE FROM formulas WHERE repository_id = ?1",
+        [repository_id],
+    )?;
+    let documents = {
+        let mut statement = transaction
+            .prepare("SELECT relative_path, content FROM documents WHERE repository_id = ?1")?;
+        let rows = statement
+            .query_map([repository_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows
+    };
+    let now = now_timestamp()?;
+    for (relative_path, content) in documents {
+        for formula in crate::formulas::extract_marked_formulas(&content) {
+            let key = (relative_path.clone(), formula.source_hash.clone());
+            let (ai_markdown, ai_model, enriched_at) =
+                preserved.get(&key).cloned().unwrap_or((None, None, None));
+            let marker_index = i64::try_from(formula.marker_index)
+                .map_err(|_| AppError::InvalidInput("formula marker index is too large".into()))?;
+            transaction.execute(
+                "INSERT INTO formulas (repository_id, relative_path, heading, marker_index, source_markdown, source_hash,
+                                       ai_markdown, ai_model, enriched_at, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                params![
+                    repository_id,
+                    relative_path,
+                    formula.heading,
+                    marker_index,
+                    formula.source_markdown,
+                    formula.source_hash,
+                    ai_markdown,
+                    ai_model,
+                    enriched_at,
+                    now
+                ],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn formula_from_row(row: &Row<'_>) -> rusqlite::Result<Formula> {
+    Ok(Formula {
+        id: row.get(0)?,
+        repository_id: row.get(1)?,
+        relative_path: row.get(2)?,
+        heading: row.get(3)?,
+        marker_index: row.get(4)?,
+        source_markdown: row.get(5)?,
+        source_hash: row.get(6)?,
+        ai_markdown: row.get(7)?,
+        ai_model: row.get(8)?,
+        enriched_at: row.get(9)?,
+        created_at: row.get(10)?,
+        updated_at: row.get(11)?,
+    })
+}
+
 fn load_document_metadata(
     transaction: &Transaction<'_>,
     repository_id: i64,
@@ -1024,6 +1194,16 @@ fn extract_title(content: &str, relative_path: &str) -> String {
         })
 }
 
+pub(crate) fn validate_scope(scope: &str) -> AppResult<&str> {
+    let scope = scope.trim();
+    if scope.is_empty() || scope.contains('/') || scope.contains('\\') || scope.contains("..") {
+        return Err(AppError::InvalidInput(
+            "scope must be a non-empty notes top-level directory".into(),
+        ));
+    }
+    Ok(scope)
+}
+
 fn validate_citation(citation: &Citation) -> AppResult<()> {
     let path = citation.path.trim();
     if path.is_empty()
@@ -1140,6 +1320,24 @@ fn migrate_schema(connection: &mut Connection) -> AppResult<()> {
     connection.execute_batch(CORE_SCHEMA)?;
     let transaction = connection.transaction()?;
 
+    let daily_focus_columns = {
+        let mut statement = transaction.prepare("PRAGMA table_info(daily_focus)")?;
+        let columns = statement
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<Result<Vec<_>, _>>()?;
+        columns
+    };
+    if !daily_focus_columns.iter().any(|column| column == "scope") {
+        transaction.execute_batch("ALTER TABLE daily_focus RENAME TO daily_focus_legacy;")?;
+        transaction.execute_batch(DAILY_FOCUS_SCHEMA)?;
+        transaction.execute_batch(
+            "INSERT INTO daily_focus (id, repository_id, scope, date, items_json, created_at)
+             SELECT id, repository_id, 'CFA L2', date, items_json, created_at
+             FROM daily_focus_legacy;
+             DROP TABLE daily_focus_legacy;",
+        )?;
+    }
+
     let corrections_sql: Option<String> = transaction
         .query_row(
             "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'corrections'",
@@ -1180,6 +1378,24 @@ fn migrate_schema(connection: &mut Connection) -> AppResult<()> {
     } else if corrections_sql.is_none() {
         transaction.execute_batch(CORRECTIONS_SCHEMA)?;
     }
+
+    let formulas_sql: Option<String> = transaction
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'formulas'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if formulas_sql
+        .as_deref()
+        .is_some_and(|sql| sql.contains("latex"))
+    {
+        // The pre-marker formulas schema is obsolete; old rows were cleared
+        // already, so simply rebuild the table.
+        transaction.execute_batch("DROP TABLE formulas;")?;
+        transaction.execute_batch(FORMULAS_SCHEMA)?;
+    }
+    transaction.execute_batch("DROP TABLE IF EXISTS removed_formulas;")?;
 
     let fts_columns = {
         let mut statement = transaction.prepare("PRAGMA table_info(document_fts)")?;
@@ -1288,10 +1504,11 @@ CREATE INDEX IF NOT EXISTS attempts_question_id ON attempts(question_id);
 CREATE TABLE IF NOT EXISTS daily_focus (
     id INTEGER PRIMARY KEY,
     repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
     date TEXT NOT NULL,
     items_json TEXT NOT NULL,
     created_at INTEGER NOT NULL,
-    UNIQUE(repository_id, date)
+    UNIQUE(repository_id, scope, date)
 );
 CREATE TABLE IF NOT EXISTS assistant_history (
     id INTEGER PRIMARY KEY,
@@ -1304,6 +1521,51 @@ CREATE TABLE IF NOT EXISTS assistant_history (
 );
 CREATE INDEX IF NOT EXISTS assistant_history_repository_created
 ON assistant_history(repository_id, created_at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS formulas (
+    id INTEGER PRIMARY KEY,
+    repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    relative_path TEXT NOT NULL,
+    heading TEXT,
+    marker_index INTEGER NOT NULL,
+    source_markdown TEXT NOT NULL,
+    source_hash TEXT NOT NULL,
+    ai_markdown TEXT,
+    ai_model TEXT,
+    enriched_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(repository_id, relative_path, marker_index)
+);
+"#;
+
+const DAILY_FOCUS_SCHEMA: &str = r#"
+CREATE TABLE daily_focus (
+    id INTEGER PRIMARY KEY,
+    repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    date TEXT NOT NULL,
+    items_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE(repository_id, scope, date)
+);
+"#;
+
+const FORMULAS_SCHEMA: &str = r#"
+CREATE TABLE formulas (
+    id INTEGER PRIMARY KEY,
+    repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    relative_path TEXT NOT NULL,
+    heading TEXT,
+    marker_index INTEGER NOT NULL,
+    source_markdown TEXT NOT NULL,
+    source_hash TEXT NOT NULL,
+    ai_markdown TEXT,
+    ai_model TEXT,
+    enriched_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(repository_id, relative_path, marker_index)
+);
 "#;
 
 const CORRECTIONS_SCHEMA: &str = r#"

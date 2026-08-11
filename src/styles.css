@@ -118,6 +118,7 @@
   .study-prose pre code { background: transparent; padding: 0; }
   .study-prose hr { margin: 2.5rem 0; border: 0; border-top: 1px solid var(--color-line); }
   .study-prose .katex-display { overflow-x: auto; overflow-y: hidden; padding: .5rem 0; color: var(--color-ink); }
+  .formula-card-math .katex-display { margin: 0; padding: .25rem 0; color: var(--color-ink); }
   .study-prose .lead { color: var(--color-ink); font-size: 1.1em; line-height: 1.7; }
   .cfa-find-match { border-radius: .15em; background-color: color-mix(in srgb, var(--color-gold) 26%, transparent); color: inherit; }
   .cfa-find-match.cfa-find-current { background-color: color-mix(in srgb, var(--color-gold) 62%, transparent); color: var(--color-ink); }

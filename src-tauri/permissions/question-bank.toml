@@ -38,6 +38,8 @@ commands.allow = [
   "list_assistant_history",
   "generate_daily_focus",
   "list_daily_focus_history",
+  "list_formulas",
+  "enrich_formulas_ai",
 ]
 
 [[permission]]

@@ -24,8 +24,10 @@ const inputCalls = [
   ['verifyAnswer', 'verify_answer', { config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' }, question: 'q', answer: 'a', sources: [] }],
   ['answerQuestion', 'answer_question', { repository_id: 1, config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' }, kind: 'question', text: 'q', images: [] }],
   ['listAssistantHistory', 'list_assistant_history', { repository_id: 1, limit: 200 }],
-  ['generateDailyFocus', 'generate_daily_focus', { repository_id: 1, config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' }, force: false }],
-  ['listDailyFocusHistory', 'list_daily_focus_history', { repository_id: 1, limit: 365 }],
+  ['generateDailyFocus', 'generate_daily_focus', { repository_id: 1, scope: 'CFA L2', config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' }, force: false }],
+  ['listDailyFocusHistory', 'list_daily_focus_history', { repository_id: 1, scope: 'CFA L2', limit: 365 }],
+  ['listFormulas', 'list_formulas', { repository_id: 1, scope: 'CFA L2' }],
+  ['enrichFormulasAi', 'enrich_formulas_ai', { repository_id: 1, scope: 'CFA L2', config: { base_url: 'http://localhost', model: 'm', reasoning_effort: 'medium' } }],
 ] as const
 
 const noInputCalls = [
