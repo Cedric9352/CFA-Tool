@@ -89,3 +89,32 @@ fn incrementally_indexes_searches_with_location_updates_and_deletes() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn indexes_an_obsidian_image_block_id_without_whitespace() {
+    let notes = tempdir().unwrap();
+    std::fs::write(
+        notes.path().join("economics.md"),
+        "# Economics\n\n## Production function\n![[pic_ec_cobb-douglas_mean1.png|291]]^8484ea\n\nTechnology shifts the production function upward.",
+    )
+    .unwrap();
+    let database = Database::in_memory().unwrap();
+    let repository = database
+        .add_repository(AddRepositoryInput {
+            name: "test".into(),
+            path: notes.path().to_string_lossy().into_owned(),
+        })
+        .unwrap();
+
+    database.index_repository(repository.id).unwrap();
+    let hits = database
+        .search(SearchInput {
+            repository_id: Some(repository.id),
+            query: "cobb douglas".into(),
+            limit: None,
+        })
+        .unwrap();
+
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].block_id.as_deref(), Some("8484ea"));
+}

@@ -129,7 +129,11 @@ fn parse_block_ids(input: &str) -> Vec<MarkdownBlockId> {
         .filter_map(|(line_index, line)| {
             let trimmed = line.trim_end();
             let caret = trimmed.rfind('^')?;
-            if caret > 0 && !trimmed.as_bytes()[caret - 1].is_ascii_whitespace() {
+            let bytes = trimmed.as_bytes();
+            let valid_prefix = caret == 0
+                || bytes[caret - 1].is_ascii_whitespace()
+                || (caret >= 2 && &bytes[caret - 2..caret] == b"]]");
+            if !valid_prefix {
                 return None;
             }
             let id = &trimmed[caret + 1..];

@@ -30,6 +30,11 @@ fn parses_obsidian_extensions_and_pp_span() {
         block_only.embeds[0].target.block_id.as_deref(),
         Some("formula-1")
     );
+
+    let image_block = parse_markdown("![[image.png|291]]^8484ea\ntext^not-a-block");
+    assert_eq!(image_block.block_ids.len(), 1);
+    assert_eq!(image_block.block_ids[0].line, 1);
+    assert_eq!(image_block.block_ids[0].id, "8484ea");
 }
 
 #[test]

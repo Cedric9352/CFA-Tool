@@ -71,11 +71,12 @@ function extensionMarkdown(parsed: ParsedMarkdown) {
   markdown += parsed.normalized.slice(cursor)
 
   const blockIds = new Map(parsed.block_ids.map((block, index) => [block.line, { ...block, index }]))
-  return markdown.split('\n').map((line, index) => {
+  const withBlockAnchors = markdown.split('\n').map((line, index) => {
     const block = blockIds.get(index + 1)
     if (!block) return line
     return `${line.replace(new RegExp(`\\s*\\^${block.id}\\s*$`), '')} [obsidian-block](#cfa-block-${block.index})`
   }).join('\n')
+  return withBlockAnchors.replace(/\[\[#\^([A-Za-z0-9_-]+)(?:\|([^\]\n]+))?\]\]/g, (_match, blockId: string, alias?: string) => `[${alias?.trim() || blockId}](#cfa-local-block-${blockId})`)
 }
 
 function citationLabel(citation: Citation) {
@@ -174,6 +175,20 @@ export function ContentRenderer({ content, parsed, backend, repositoryId, docume
             if (blockMatch && parsed) {
               const block = parsed.block_ids[Number(blockMatch[1])]
               return block ? <span id={block.id} className="obsidian-block-anchor" aria-label={`块锚点 ${block.id}`} /> : null
+            }
+
+            const localBlockMatch = href?.match(/^#cfa-local-block-([A-Za-z0-9_-]+)$/)
+            if (localBlockMatch) {
+              const blockId = localBlockMatch[1]
+              return <a href={`#${encodeURIComponent(blockId)}`} onClick={(event) => {
+                event.preventDefault()
+                const root = event.currentTarget.closest('.study-prose')
+                const target = root?.querySelector(`#${CSS.escape(blockId)}`)
+                if (!target) return
+                target.scrollIntoView?.({ block: 'start', behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' })
+                target.classList.add('citation-target-flash')
+                window.setTimeout(() => target.classList.remove('citation-target-flash'), 1800)
+              }}>{children}</a>
             }
 
             return <a href={href}>{children}</a>

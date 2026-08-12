@@ -63,6 +63,15 @@ describe('Reader', () => {
     await waitFor(() => expect(title).toHaveClass('citation-target-flash'))
   })
 
+  it('scrolls to an Obsidian image block ID citation', async () => {
+    const backend = createPreviewBackend()
+    const targetDocument = { ...document, content: '# Real title\n\n![[chart.png|291]]^8484ea' }
+    render(<Reader backend={backend} document={targetDocument} loading={false} sidebarOpen scrollTarget={{ target: { heading: null, block_id: '8484ea' }, seq: 1 }} onOpenSidebar={vi.fn()} />)
+
+    const anchor = await screen.findByLabelText('块锚点 8484ea')
+    await waitFor(() => expect(anchor).toHaveClass('citation-target-flash'))
+  })
+
   it('opens in-page search with Ctrl+F and counts matches', async () => {
     const backend = createPreviewBackend()
     render(<Reader backend={backend} document={document} loading={false} sidebarOpen onOpenSidebar={vi.fn()} />)

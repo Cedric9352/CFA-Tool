@@ -114,7 +114,7 @@ function parsePreviewMarkdown(markdown: string): ParsedMarkdown {
   }
 
   const block_ids = normalized.split('\n').flatMap((line, index) => {
-    const match = line.match(/(?:^|\s)\^([A-Za-z0-9_-]+)\s*$/)
+    const match = line.match(/(?:^|\s|\]\])\^([A-Za-z0-9_-]+)\s*$/)
     return match ? [{ line: index + 1, id: match[1] }] : []
   })
 

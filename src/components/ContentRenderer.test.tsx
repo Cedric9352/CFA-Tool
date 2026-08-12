@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { normalizeAssistantMarkdownMath } from '../lib/markdownMath'
 import { createPreviewBackend } from '../preview/backend'
 import type { ParsedMarkdown } from '../types'
@@ -104,5 +104,27 @@ describe('ContentRenderer', () => {
     expect(screen.getByLabelText('PP 属性')).toHaveTextContent('level=2')
     expect(screen.getByRole('link', { name: '嵌入引用：notes/risk.md#VaR^formula' })).toHaveTextContent('Risk formula')
     expect(container.querySelector('script')).not.toBeInTheDocument()
+  })
+
+  it('navigates an Obsidian local block link to an image block anchor', () => {
+    const content = '![[pic_ec_cobb-douglas_mean1.png|291]]^8484ea\n\nTechnology shifts the [[#^8484ea|production function]] upward.'
+    const embedText = '![[pic_ec_cobb-douglas_mean1.png|291]]'
+    const parsed: ParsedMarkdown = {
+      normalized: content,
+      highlights: [],
+      block_ids: [{ line: 1, id: '8484ea' }],
+      property_spans: [],
+      embeds: [{ start: 0, end: new TextEncoder().encode(embedText).length, target: { path: 'pic_ec_cobb-douglas_mean1.png', heading: null, block_id: null }, alias: '291' }],
+      diagnostics: [],
+    }
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+
+    render(<ContentRenderer content={content} parsed={parsed} />)
+    const anchor = screen.getByLabelText('块锚点 8484ea')
+    fireEvent.click(screen.getByRole('link', { name: 'production function' }))
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' })
+    expect(anchor).toHaveClass('citation-target-flash')
   })
 })
