@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronLeft, ChevronRight, EyeOff, Search, Sparkles } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { defaultScope, extractScopes } from '../lib/scopes'
 import { errorMessage } from '../lib/tauri'
 import type { AiConfig, Backend, Formula, OpenDocumentHandler, Repository } from '../types'
@@ -34,9 +34,17 @@ export function FormulaView({ backend, repositories, aiConfig, apiKeyConfigured,
   const scopeRequest = useRef(0)
   const listRequest = useRef(0)
   const workflowRequest = useRef(0)
+  const mainRef = useRef<HTMLElement | null>(null)
+  const scrollPositionsRef = useRef(new Map<string, number>())
   const contextKey = repositoryId !== null && scope ? `${repositoryId}:${scope}` : ''
   const contextKeyRef = useRef(contextKey)
   contextKeyRef.current = contextKey
+
+  useLayoutEffect(() => {
+    const main = mainRef.current
+    if (!active || !main || !contextKey) return
+    main.scrollTop = scrollPositionsRef.current.get(contextKey) ?? 0
+  }, [active, contextKey])
 
   useEffect(() => {
     if (repositoryId !== null && repositories.some((repository) => repository.id === repositoryId)) return
@@ -158,12 +166,21 @@ export function FormulaView({ backend, repositories, aiConfig, apiKeyConfigured,
     setSubjectPath(path)
     setSearch('')
     setRevealed(new Set())
-    const main = document.getElementById('main-content')
+    if (contextKey) scrollPositionsRef.current.set(contextKey, 0)
+    const main = mainRef.current
     if (main && typeof main.scrollTo === 'function') main.scrollTo({ top: 0 })
   }
 
   return (
-    <main className={`${active ? 'block' : 'hidden'} min-h-0 flex-1 overflow-y-auto bg-canvas`} id={active ? 'main-content' : undefined} aria-label="公式速查区">
+    <main
+      ref={mainRef}
+      className={`${active ? 'block' : 'hidden'} min-h-0 flex-1 overflow-y-auto bg-canvas`}
+      id={active ? 'main-content' : undefined}
+      aria-label="公式速查区"
+      onScroll={(event) => {
+        if (contextKey) scrollPositionsRef.current.set(contextKey, event.currentTarget.scrollTop)
+      }}
+    >
       <div className="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
         <header className="mb-6 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div><p className="eyebrow">Formula handbook</p><h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-ink sm:text-4xl">公式速查</h1><p className="mt-2 text-sm text-muted">只提取笔记中标记的公式条目；AI 整理结果会持久保存。</p></div>

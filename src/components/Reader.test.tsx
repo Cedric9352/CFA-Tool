@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { estimateReadingMinutes } from '../lib/readingTime'
 import { createPreviewBackend } from '../preview/backend'
 import { Reader } from './Reader'
@@ -44,6 +44,49 @@ describe('Reader', () => {
 
   it('uses a minimum of one minute', () => {
     expect(estimateReadingMinutes('short')).toBe(1)
+  })
+
+  it('restores the current note position after leaving and returning to the library', async () => {
+    const backend = createPreviewBackend()
+    const { rerender } = render(<Reader backend={backend} document={document} loading={false} sidebarOpen active onOpenSidebar={vi.fn()} />)
+    const reader = screen.getByRole('main', { name: '知识库阅读区' })
+
+    Object.defineProperty(reader, 'scrollTop', { value: 480, writable: true, configurable: true })
+    fireEvent.scroll(reader)
+    await act(async () => {})
+
+    await act(async () => {
+      rerender(<Reader backend={backend} document={document} loading={false} sidebarOpen active={false} onOpenSidebar={vi.fn()} />)
+    })
+    reader.scrollTop = 0
+    await act(async () => {
+      rerender(<Reader backend={backend} document={document} loading={false} sidebarOpen active onOpenSidebar={vi.fn()} />)
+    })
+
+    expect(reader.scrollTop).toBe(480)
+  })
+
+  it('stores independent positions for different notes', async () => {
+    const backend = createPreviewBackend()
+    const secondDocument = { ...document, relative_path: 'notes/second.md', title: 'Second note', content_hash: 'second' }
+    const { rerender } = render(<Reader backend={backend} document={document} loading={false} sidebarOpen active onOpenSidebar={vi.fn()} />)
+    const reader = screen.getByRole('main', { name: '知识库阅读区' })
+
+    Object.defineProperty(reader, 'scrollTop', { value: 320, writable: true, configurable: true })
+    fireEvent.scroll(reader)
+    await act(async () => {})
+    await act(async () => {
+      rerender(<Reader backend={backend} document={secondDocument} loading={false} sidebarOpen active onOpenSidebar={vi.fn()} />)
+    })
+    expect(reader.scrollTop).toBe(0)
+
+    reader.scrollTop = 125
+    fireEvent.scroll(reader)
+    await act(async () => {})
+    await act(async () => {
+      rerender(<Reader backend={backend} document={document} loading={false} sidebarOpen active onOpenSidebar={vi.fn()} />)
+    })
+    expect(reader.scrollTop).toBe(320)
   })
 
   it('scrolls to and flashes the citation heading target', async () => {

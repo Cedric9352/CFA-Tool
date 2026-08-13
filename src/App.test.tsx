@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
 import { createPreviewBackend } from './preview/backend'
@@ -84,6 +84,32 @@ describe('App bootstrap and library', () => {
 
     await user.click(screen.getByRole('button', { name: '设置' }))
     expect(screen.getByText('未发现同级 notes 目录，请手动输入')).toBeInTheDocument()
+  })
+
+  it('restores the last reading position after switching to the question bank and back', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
+      question_bank: { name: 'Practice Portal', url: 'https://practice.example.com' },
+    }))
+    const preview = createPreviewBackend()
+    const backend: Backend = { ...preview, mode: 'tauri' }
+    const showQuestionBank = vi.spyOn(backend, 'showQuestionBank')
+    renderApp(backend)
+    await openPreviewDocument(user)
+
+    const reader = screen.getByRole('main', { name: '知识库阅读区' })
+    Object.defineProperty(reader, 'scrollTop', { value: 640, writable: true, configurable: true })
+    fireEvent.scroll(reader)
+
+    await user.click(screen.getByRole('button', { name: 'Practice Portal' }))
+    await waitFor(() => expect(showQuestionBank).toHaveBeenCalled())
+    // WKWebView may reset a display:none scroll container after React has
+    // already saved the last user-generated scroll event.
+    reader.scrollTop = 0
+
+    await user.click(screen.getByRole('button', { name: '知识库' }))
+    expect(screen.getByRole('main', { name: '知识库阅读区' })).toBeVisible()
+    expect(reader.scrollTop).toBe(640)
   })
 
   it('switches to the configured question bank tab, shows it, and hides it when leaving', async () => {
@@ -264,6 +290,7 @@ describe('App bootstrap and library', () => {
 
     const reader = screen.getByRole('main', { name: '知识库阅读区' })
     reader.scrollTop = 420
+    fireEvent.scroll(reader)
     await user.click(screen.getByRole('button', { name: '学习助手' }))
     expect(reader).toHaveClass('hidden')
 
@@ -286,9 +313,11 @@ describe('App bootstrap and library', () => {
     await screen.findByRole('heading', { name: 'Time Value of Money', level: 2 })
     const formulas = screen.getByRole('main', { name: '公式速查区' })
     formulas.scrollTop = 560
+    fireEvent.scroll(formulas)
 
     await user.click(screen.getByRole('button', { name: 'Practice Portal' }))
     expect(formulas).toHaveClass('hidden')
+    formulas.scrollTop = 0
 
     await user.click(screen.getByRole('button', { name: '公式' }))
     expect(screen.getByRole('main', { name: '公式速查区' })).toBe(formulas)

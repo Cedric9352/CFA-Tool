@@ -1,5 +1,5 @@
 import { Clock3, FileText, Menu, Search } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { estimateReadingMinutes } from '../lib/readingTime'
 import { errorMessage } from '../lib/tauri'
 import type { Backend, DocumentContent, ParsedMarkdown, ScrollTarget } from '../types'
@@ -50,8 +50,19 @@ export function Reader({ backend, document, loading, sidebarOpen, active = true,
   const [parseError, setParseError] = useState('')
   const [findOpen, setFindOpen] = useState(false)
   const articleRef = useRef<HTMLElement | null>(null)
+  const mainRef = useRef<HTMLElement | null>(null)
   const handledScrollRef = useRef(0)
+  const scrollPositionsRef = useRef(new Map<string, number>())
+  const documentKey = document ? `${document.repository_id}:${document.relative_path}` : null
   const readingMinutes = document ? estimateReadingMinutes(document.content) : 0
+
+  useLayoutEffect(() => {
+    const main = mainRef.current
+    if (!active || !main || !documentKey) return
+
+    const savedPosition = scrollPositionsRef.current.get(documentKey)
+    main.scrollTop = savedPosition ?? 0
+  }, [active, documentKey])
 
   useEffect(() => {
     let active = true
@@ -95,7 +106,15 @@ export function Reader({ backend, document, loading, sidebarOpen, active = true,
   }, [scrollTarget, document, parsed])
 
   return (
-    <main className={`${active ? 'block' : 'hidden'} min-w-0 flex-1 overflow-y-auto bg-canvas`} id={active ? 'main-content' : undefined} aria-label="知识库阅读区">
+    <main
+      ref={mainRef}
+      className={`${active ? 'block' : 'hidden'} min-w-0 flex-1 overflow-y-auto bg-canvas`}
+      id={active ? 'main-content' : undefined}
+      aria-label="知识库阅读区"
+      onScroll={(event) => {
+        if (documentKey) scrollPositionsRef.current.set(documentKey, event.currentTarget.scrollTop)
+      }}
+    >
       <div className="sticky top-0 z-20 flex h-12 items-center justify-between border-b border-line bg-canvas/95 px-3 backdrop-blur-md sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
           {!sidebarOpen && <button type="button" className="icon-button" onClick={onOpenSidebar} aria-label="打开知识库侧栏"><Menu size={16} /></button>}
