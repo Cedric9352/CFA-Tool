@@ -52,6 +52,35 @@ describe('App bootstrap and library', () => {
     expect(screen.getByRole('heading', { name: '选择一篇 Markdown 笔记' })).toBeInTheDocument()
   })
 
+  it('hides daily focus by default and does not mount it through shortcut 3', async () => {
+    const user = userEvent.setup()
+    const backend = createPreviewBackend()
+    backend.apiKeyStatus = async () => ({ configured: true })
+    const generateDailyFocus = vi.spyOn(backend, 'generateDailyFocus')
+    renderApp(backend)
+    await screen.findByText('CFA Notes (preview)')
+
+    expect(screen.queryByRole('button', { name: '每日重点' })).not.toBeInTheDocument()
+    await user.keyboard('3')
+    expect(screen.getByRole('main', { name: '知识库阅读区' })).toBeVisible()
+    expect(generateDailyFocus).not.toHaveBeenCalled()
+  })
+
+  it('shows daily focus after enabling and saving it in settings', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await screen.findByText('CFA Notes (preview)')
+    await user.click(screen.getByRole('button', { name: '设置' }))
+
+    const toggle = screen.getByRole('switch', { name: '显示每日重点' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await user.click(toggle)
+    await user.click(screen.getByRole('button', { name: '保存本地设置' }))
+
+    expect(screen.getByRole('button', { name: '每日重点' })).toBeInTheDocument()
+    expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"show_daily_focus":true')
+  })
+
   it('adds a repository through the backend', async () => {
     const user = userEvent.setup()
     const backend = createPreviewBackend()
@@ -115,6 +144,7 @@ describe('App bootstrap and library', () => {
   it('switches to the configured question bank tab, shows it, and hides it when leaving', async () => {
     const user = userEvent.setup()
     localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({
+      ui: { show_daily_focus: true },
       question_bank: { name: 'Practice Portal', url: 'https://practice.example.com' },
     }))
     const preview = createPreviewBackend()
@@ -201,7 +231,7 @@ describe('App bootstrap and library', () => {
 
     await user.click(screen.getByRole('button', { name: 'Practice Portal' }))
     await waitFor(() => expect(backend.showQuestionBank).toHaveBeenCalled())
-    await user.click(screen.getByRole('button', { name: '每日重点' }))
+    await user.click(screen.getByRole('button', { name: '知识库' }))
     await act(async () => resolveShow?.())
 
     await waitFor(() => expect(hideQuestionBank).toHaveBeenCalled())
@@ -445,6 +475,7 @@ describe('App feature workflows', () => {
 
   it('loads ten daily focus items and can regenerate them', async () => {
     const user = userEvent.setup()
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({ ui: { show_daily_focus: true } }))
     const backend = createPreviewBackend()
     backend.apiKeyStatus = async () => ({ configured: true })
     const generateDailyFocus = vi.spyOn(backend, 'generateDailyFocus')
@@ -498,11 +529,13 @@ describe('App feature workflows', () => {
     await user.clear(screen.getByLabelText('AI 模型'))
     await user.type(screen.getByLabelText('AI 模型'), 'cfa-local')
     await user.click(screen.getByRole('switch', { name: '启动时打开上次阅读' }))
+    await user.click(screen.getByRole('switch', { name: '显示每日重点' }))
     await user.selectOptions(screen.getByLabelText('关闭主窗口时'), 'minimize_to_tray')
     await user.click(screen.getByRole('button', { name: '保存本地设置' }))
     await waitFor(() => expect(setCloseBehavior).toHaveBeenCalledWith({ behavior: 'minimize_to_tray' }))
     expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('cfa-local')
     expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"auto_open_last":false')
+    expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"show_daily_focus":true')
     expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"close_behavior":"minimize_to_tray"')
     expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('"name":"Mock Exams"')
     expect(localStorage.getItem('cfa-local-study-settings-v1')).toContain('https://practice.example.com')

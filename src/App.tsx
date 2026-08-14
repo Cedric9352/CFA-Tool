@@ -36,6 +36,7 @@ export default function App({ backend }: AppProps) {
 
   useEffect(() => applySettings(settings), [settings])
   useEffect(() => { if (view === 'formulas') setFormulasVisited(true) }, [view])
+  useEffect(() => { if (!settings.ui.show_daily_focus && view === 'daily') setView('library') }, [settings.ui.show_daily_focus, view])
 
   useEffect(() => {
     void backend.setCloseBehavior({ behavior: settings.ui.close_behavior })
@@ -81,14 +82,14 @@ export default function App({ backend }: AppProps) {
       if (isTyping) return
       if (event.key === '1') setView('library')
       if (event.key === '2') setView('assistant')
-      if (event.key === '3') setView('daily')
+      if (event.key === '3' && settings.ui.show_daily_focus) setView('daily')
       if (event.key === '4') selectQuestionBank()
       if (event.key === '5') setView('formulas')
       if (event.key === ',') setView('settings')
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectQuestionBank])
+  }, [selectQuestionBank, settings.ui.show_daily_focus])
 
   const selectView = (nextView: AppView) => {
     if (nextView === 'question_bank') selectQuestionBank()
@@ -121,7 +122,7 @@ export default function App({ backend }: AppProps) {
   return (
     <div className="flex h-dvh min-h-[520px] flex-col overflow-hidden bg-canvas text-body">
       <a href="#main-content" className="skip-link">跳到主要内容</a>
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-panel px-3 sm:px-4"><Brand /><AppNav view={view} questionBankName={settings.question_bank.name} onChange={selectView} /><div className="hidden w-[190px] justify-end text-[10px] uppercase tracking-[0.14em] text-muted md:flex"><span className="inline-flex items-center gap-1.5"><span className={`size-1.5 rounded-full ${backend.mode === 'tauri' ? 'bg-success' : 'bg-gold'}`} />{backend.mode === 'tauri' ? 'Tauri local' : 'Browser preview'}</span></div></header>
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-panel px-3 sm:px-4"><Brand /><AppNav view={view} questionBankName={settings.question_bank.name} showDailyFocus={settings.ui.show_daily_focus} onChange={selectView} /><div className="hidden w-[190px] justify-end text-[10px] uppercase tracking-[0.14em] text-muted md:flex"><span className="inline-flex items-center gap-1.5"><span className={`size-1.5 rounded-full ${backend.mode === 'tauri' ? 'bg-success' : 'bg-gold'}`} />{backend.mode === 'tauri' ? 'Tauri local' : 'Browser preview'}</span></div></header>
       {bootstrapError && <div className="border-b border-danger/20 bg-danger/5 px-4 py-2 text-center text-xs text-danger" role="alert">{bootstrapError}</div>}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div className={`${view === 'library' ? 'flex' : 'hidden'} relative min-h-0 flex-1 overflow-hidden`}>
@@ -130,7 +131,7 @@ export default function App({ backend }: AppProps) {
           {sidebarOpen && <button type="button" aria-label="关闭浮层" className="pointer-events-none absolute inset-0 z-20 hidden bg-ink/20 max-lg:pointer-events-auto max-lg:block" onClick={() => setSidebarOpen(false)} />}
         </div>
         {view === 'assistant' && <AssistantView backend={backend} repositories={bootstrap.repositories} activeDocument={activeDocument} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
-        {view === 'daily' && <DailyView backend={backend} repositories={bootstrap.repositories} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
+        {settings.ui.show_daily_focus && view === 'daily' && <DailyView backend={backend} repositories={bootstrap.repositories} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
         <QuestionBankView backend={backend} active={view === 'question_bank'} url={settings.question_bank.url.trim()} onError={setBootstrapError} />
         {formulasVisited && <FormulaView backend={backend} repositories={bootstrap.repositories} aiConfig={settings.ai} apiKeyConfigured={bootstrap.apiKeyStatus.configured} active={view === 'formulas'} onOpenDocument={(input, target) => void openDocument(input, target)} onOpenSettings={() => setView('settings')} />}
         {view === 'settings' && <SettingsView backend={backend} initialSettings={settings} apiKeyStatus={bootstrap.apiKeyStatus} defaultNotesPath={bootstrap.defaultNotesPath} onSave={(next) => { setSettings(next); saveSettings(next) }} onApiKeyStatusChange={(apiKeyStatus) => setBootstrap((value) => value ? { ...value, apiKeyStatus } : value)} />}

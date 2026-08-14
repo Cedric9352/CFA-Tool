@@ -368,6 +368,7 @@ export interface LocalUiSettings {
   reduce_motion: boolean
   daily_goal: number
   auto_open_last: boolean
+  show_daily_focus: boolean
   close_behavior: CloseBehavior
 }
 

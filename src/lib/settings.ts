@@ -11,6 +11,7 @@ export const defaultSettings: StoredSettings = {
     reduce_motion: false,
     daily_goal: 45,
     auto_open_last: true,
+    show_daily_focus: false,
     close_behavior: 'quit',
   },
   ai: {
@@ -47,6 +48,7 @@ export function loadSettings(): StoredSettings {
       ui: {
         ...defaultSettings.ui,
         ...storedSettings.ui,
+        show_daily_focus: storedSettings.ui?.show_daily_focus === true,
         close_behavior: isCloseBehavior(storedSettings.ui?.close_behavior) ? storedSettings.ui.close_behavior : 'quit',
       },
       ai: {

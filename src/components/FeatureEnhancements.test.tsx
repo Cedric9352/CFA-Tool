@@ -86,7 +86,10 @@ describe('assistant image input', () => {
 })
 
 describe('daily history', () => {
-  beforeEach(() => localStorage.clear())
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem('cfa-local-study-settings-v1', JSON.stringify({ ui: { show_daily_focus: true } }))
+  })
 
   it('loads and searches history without an API key', async () => {
     const user = userEvent.setup()

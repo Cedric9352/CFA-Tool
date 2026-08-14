@@ -4,6 +4,7 @@ import type { AppView } from '../types'
 interface AppNavProps {
   view: AppView
   questionBankName: string
+  showDailyFocus: boolean
   onChange: (view: AppView) => void
 }
 
@@ -16,10 +17,10 @@ const items = [
   { id: 'settings' as const, label: '设置', icon: Settings, shortcut: ',' },
 ]
 
-export function AppNav({ view, questionBankName, onChange }: AppNavProps) {
+export function AppNav({ view, questionBankName, showDailyFocus, onChange }: AppNavProps) {
   return (
     <nav aria-label="主导航" className="flex items-center gap-1.5">
-      {items.map(({ id, label: defaultLabel, icon: Icon, shortcut }) => {
+      {items.filter(({ id }) => id !== 'daily' || showDailyFocus).map(({ id, label: defaultLabel, icon: Icon, shortcut }) => {
         const label = id === 'question_bank' ? questionBankName.trim() || defaultLabel : defaultLabel
         return (
           <button key={id} type="button" onClick={() => onChange(id)} aria-current={view === id ? 'page' : undefined} className={`nav-button ${view === id ? 'nav-button-active' : ''}`} title={`${label} (${shortcut})`}>
