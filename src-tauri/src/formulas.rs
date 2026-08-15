@@ -57,10 +57,15 @@ pub fn extract_marked_formulas(content: &str) -> Vec<MarkedFormula> {
     }
 
     for (start, end) in outer {
-        let kept: Vec<String> = lines[start..end]
-            .iter()
-            .map(|line| line.text.to_string())
-            .collect();
+        let mut kept: Vec<String> = Vec::with_capacity(end - start + 1);
+        // An orphaned marked child — marked but enclosed by an unmarked list
+        // item — is extracted alone and reads out of context. Prepend the
+        // nearest less-indented unmarked parent item line (e.g. `Hotel`) as an
+        // anchor so the entry carries its topic with it.
+        if let Some(parent) = parent_context_line(&lines, start) {
+            kept.push(parent.to_string());
+        }
+        kept.extend(lines[start..end].iter().map(|line| line.text.to_string()));
         let source_markdown = dedent(kept);
         if source_markdown.is_empty() {
             continue;
@@ -132,6 +137,48 @@ fn is_marked_item(line: &IndexedLine<'_>) -> bool {
     // the same line it is still one entry — we iterate line by line, so the
     // outer loop visits it exactly once.
     line.text.contains(FORMULA_MARKER) || practice_span_class(line.text).is_some()
+}
+
+/// Whether `line` begins a list item (`- `/`* `/`+ `), regardless of any marker.
+/// Used to locate the unmarked parent item that gives an orphaned marked child
+/// its context.
+fn is_list_item(line: &IndexedLine<'_>) -> bool {
+    if line.fenced || line.blank {
+        return false;
+    }
+    let trimmed = line.text.trim_start();
+    trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ ")
+}
+
+/// A marked child that marks only the child — not its enclosing list item — is
+/// extracted as a bare fragment (`- <span ...>Consumer credit</span>`), which
+/// reads out of context. To make such an entry self-explanatory we prepend the
+/// nearest less-indented, unmarked list item above it (e.g. `Hotel`), which is
+/// the closest prose that anchors the fragment to its topic. We stop as soon as
+/// we meet a line indented shallower than the marked item unless it both is a
+/// list item and carries no marker of its own; a marked ancestor is handled by
+/// the outermost-block merge instead, and a heading does not count as a parent
+/// (it already doubles as the entry's group heading).
+fn parent_context_line<'a>(lines: &'a [IndexedLine<'_>], start: usize) -> Option<&'a str> {
+    let item_indent = lines[start].indent;
+    let mut index = start;
+    while index > 0 {
+        index -= 1;
+        let line = &lines[index];
+        if line.fenced || line.blank {
+            continue;
+        }
+        // A shallower line is the boundary above. If it is the parent list item
+        // we want, keep it; otherwise it is a heading/paragraph and bailing out
+        // keeps us from bubbling up past the topical break.
+        if line.indent < item_indent {
+            if is_list_item(line) && !is_marked_item(line) {
+                return Some(line.text);
+            }
+            return None;
+        }
+    }
+    None
 }
 
 /// End (exclusive) of the list item starting at `start`: its own line plus
@@ -386,5 +433,72 @@ mod tests {
     fn ignores_practice_spans_inside_code_fences_and_on_non_list_lines() {
         let content = "# Note\n\n```\n- <span class=\"cfa-mock\">fake</span>\n```\n\nText <span class=\"cfa-mock\">not an item</span> here.\n";
         assert!(extract_marked_formulas(content).is_empty());
+    }
+
+    #[test]
+    fn orphaned_marked_child_inherits_nearest_unmarked_parent_item() {
+        // Only the child is marked; the enclosing list item `Hotel` is plain.
+        let content = "# Real estate\n\n## Investment characteristics\n\n- Investment characteristics\n  - Hotel\n    - <span class=\"cfa-mock\">[E1S1-39]</span>Consumer credit\n";
+        let formulas = extract_marked_formulas(content);
+        assert_eq!(formulas.len(), 1);
+        // The bare fragment now carries its nearest unmarked parent (`Hotel`)
+        // as an anchoring line, so the entry reads `Hotel` then the mock point.
+        assert_eq!(
+            formulas[0].source_markdown,
+            "- Hotel\n  - <span class=\"cfa-mock\">[E1S1-39]</span>Consumer credit"
+        );
+    }
+
+    #[test]
+    fn does_not_inherit_parent_when_parent_is_already_marked() {
+        // Both parent and child are marked: the outermost-block merge keeps the
+        // child inside the parent, so no separate entry is produced (and no
+        // extra parent line is prepended).
+        let content = "# Note\n\n- <span class=\"cfa-practice-pack\">Parent topic</span>\n  - <span class=\"cfa-mock\">Child point</span>\n";
+        let formulas = extract_marked_formulas(content);
+        assert_eq!(formulas.len(), 1);
+        assert_eq!(
+            formulas[0].source_markdown,
+            "- <span class=\"cfa-practice-pack\">Parent topic</span>\n  - <span class=\"cfa-mock\">Child point</span>"
+        );
+    }
+
+    #[test]
+    fn does_not_inherit_across_heading_when_no_parent_item_exists() {
+        // An orphaned marked item directly under a heading has no enclosing list
+        // item; the heading is not treated as a parent, so nothing is prepended.
+        let content = "## Valuation\n\n- <span class=\"cfa-practice-pack\">[PP-68]</span>Merger arbitrage\n";
+        let formulas = extract_marked_formulas(content);
+        assert_eq!(formulas.len(), 1);
+        assert_eq!(
+            formulas[0].source_markdown,
+            "- <span class=\"cfa-practice-pack\">[PP-68]</span>Merger arbitrage"
+        );
+    }
+
+    #[test]
+    fn inherits_only_parent_first_line_when_parent_has_continuations() {
+        // The parent item spans multiple lines; only its first (bullet) line is
+        // prepended as context, not its continuation lines.
+        let content = "- Office\n  Demand depends on employment.\n  Length varies.\n  - <span class=\"cfa-practice-pack\">[PP-29]</span>Demand depends on consumer spending\n";
+        let formulas = extract_marked_formulas(content);
+        assert_eq!(formulas.len(), 1);
+        assert_eq!(
+            formulas[0].source_markdown,
+            "- Office\n  - <span class=\"cfa-practice-pack\">[PP-29]</span>Demand depends on consumer spending"
+        );
+    }
+
+    #[test]
+    fn inherits_parent_strips_no_indent_below_parent() {
+        // When the orphan child sits two levels deep, the inherited parent line
+        // is the nearest shallower item only (one level up), not a grandparent.
+        let content = "- Grand topic\n  - Direct parent\n    - <span class=\"cfa-mock\">Leaf point</span>\n";
+        let formulas = extract_marked_formulas(content);
+        assert_eq!(formulas.len(), 1);
+        assert_eq!(
+            formulas[0].source_markdown,
+            "- Direct parent\n  - <span class=\"cfa-mock\">Leaf point</span>"
+        );
     }
 }
