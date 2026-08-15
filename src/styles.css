@@ -94,6 +94,9 @@
   .study-prose h1 { display: none; }
   .study-prose h2 { margin: 2.6rem 0 1rem; color: var(--color-ink); font-family: var(--font-serif); font-size: 1.55rem; font-weight: 600; line-height: 1.35; letter-spacing: -.015em; }
   .study-prose h3 { margin: 2rem 0 .75rem; color: var(--color-ink); font-size: 1.08rem; font-weight: 700; }
+  .study-prose h4 { margin: 1.6rem 0 .6rem; color: var(--color-ink); font-size: .95rem; font-weight: 700; }
+  .study-prose h5 { margin: 1.4rem 0 .55rem; color: var(--color-ink); font-size: .85rem; font-weight: 700; }
+  .study-prose h6 { margin: 1.2rem 0 .5rem; color: var(--color-muted); font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
   .study-prose p { margin: 1rem 0; }
   .study-prose strong { color: var(--color-ink); font-weight: 700; }
   .study-prose mark { border-radius: .18rem; background: color-mix(in srgb, var(--color-gold) 28%, transparent); padding: 0 .12rem; color: var(--color-ink); }

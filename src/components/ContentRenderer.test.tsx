@@ -12,6 +12,18 @@ describe('ContentRenderer', () => {
     expect(container.querySelector('.katex')).toBeInTheDocument()
   })
 
+  it('renders h4, h5 and h6 as visible headings with their level', () => {
+    const content = '#### H4 title\n\n##### H5 title\n\n###### H6 title'
+    render(<ContentRenderer content={content} />)
+    const heading4 = screen.getByRole('heading', { name: 'H4 title', level: 4 })
+    const heading5 = screen.getByRole('heading', { name: 'H5 title', level: 5 })
+    const heading6 = screen.getByRole('heading', { name: 'H6 title', level: 6 })
+    for (const heading of [heading4, heading5, heading6]) {
+      expect(heading).toBeInTheDocument()
+      expect(heading).toBeVisible()
+    }
+  })
+
   it('renders CFA formulas with subscripts rather than superscripts', () => {
     const { container } = render(<ContentRenderer content={'$V_E-P=(V-P)+(V_E-V)$'} />)
     expect(container.querySelector('.katex msub')).not.toBeNull()
