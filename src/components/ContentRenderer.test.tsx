@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { normalizeAssistantMarkdownMath } from '../lib/markdownMath'
 import { createPreviewBackend } from '../preview/backend'
 import type { ParsedMarkdown } from '../types'
-import { ContentRenderer, InlineContentRenderer } from './ContentRenderer'
+import { ContentRenderer, InlineContentRenderer, ParsedContentRenderer } from './ContentRenderer'
 
 describe('ContentRenderer', () => {
   it('renders GFM tables and KaTeX from markdown', () => {
@@ -138,5 +138,43 @@ describe('ContentRenderer', () => {
 
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' })
     expect(anchor).toHaveClass('citation-target-flash')
+  })
+
+  it('ParsedContentRenderer flattens the formula bullet so it renders as a paragraph', async () => {
+    const backend = createPreviewBackend()
+    const { container } = render(
+      <ParsedContentRenderer
+        backend={backend}
+        repositoryId={1}
+        documentPath="CFA L2/Quantitative Methods.md"
+        content={'- <!-- cfa-formula -->\n  $$FV_N = PV(1+r)^N$$'}
+      />,
+    )
+    await waitFor(() => expect(container.querySelectorAll('.katex').length).toBeGreaterThanOrEqual(1))
+    // The leading bullet is stripped, so no list is drawn.
+    expect(container.querySelector('ul, ol')).toBeNull()
+    // The marker comment is invisible and the formula survives.
+    expect(container).not.toHaveTextContent('cfa-formula')
+    expect(container).toHaveTextContent('FV')
+  })
+
+  it('ParsedContentRenderer keeps nested-child indentation after flattening the bullet', async () => {
+    const backend = createPreviewBackend()
+    const { container } = render(
+      <ParsedContentRenderer
+        backend={backend}
+        repositoryId={1}
+        documentPath="CFA L2/Quantitative Methods.md"
+        content={'- <!-- cfa-formula -->\n  Parent formula text.\n  - <span class="cfa-mock">Nested mock point.</span>\n  Parent tail.'}
+      />,
+    )
+    await waitFor(() => expect(screen.getByText('Nested mock point.')).toBeInTheDocument())
+    // The nested child's indentation survives, so it still renders as a list.
+    expect(container.querySelector('ul')).not.toBeNull()
+    // The preserved mock span keeps its marker class.
+    expect(screen.getByText('Nested mock point.')).toHaveClass('cfa-mock')
+    // Parent text continues to render and the marker comment stays invisible.
+    expect(container).toHaveTextContent('Parent formula text.')
+    expect(container).not.toHaveTextContent('cfa-formula')
   })
 })

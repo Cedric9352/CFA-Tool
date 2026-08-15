@@ -121,23 +121,38 @@ export function InlineContentRenderer({ content }: { content: string }) {
   )
 }
 
+/**
+ * Flatten the bullet that begins a formula/exam-point entry so it renders as a
+ * plain paragraph instead of a list item. `extract_marked_formulas` preserves
+ * the original `- `/`* `/`+ ` item prefix verbatim (per the "keep all original
+ * markers" requirement); stripping only this leading bullet — not the marker
+ * comment, not the continuation-line indentation — means react-markdown draws
+ * the entry top-aligned without a disc, while nested child indentation still
+ * follows ordinary markdown list rules. Applied solely on the formula-handbook
+ * render path so document reading and other views are untouched.
+ */
+function stripLeadingBullet(markdown: string): string {
+  return markdown.replace(/^([-*+])\s+(?=\S)/, '')
+}
+
 export function ParsedContentRenderer({ content, backend, repositoryId, documentPath, repairProseMath = false }: Omit<ContentRendererProps, 'parsed'>) {
   const [parsed, setParsed] = useState<ParsedMarkdown | null>(null)
   const [failed, setFailed] = useState(false)
-  const requestKey = useMemo(() => `${repositoryId ?? ''}:${documentPath ?? ''}:${content}`, [content, documentPath, repositoryId])
+  const rendered = useMemo(() => stripLeadingBullet(content), [content])
+  const requestKey = useMemo(() => `${repositoryId ?? ''}:${documentPath ?? ''}:${rendered}`, [rendered, documentPath, repositoryId])
 
   useEffect(() => {
     let active = true
     setParsed(null)
     setFailed(false)
     if (!backend) return () => { active = false }
-    void backend.parseMarkdown({ markdown: content })
+    void backend.parseMarkdown({ markdown: rendered })
       .then((result) => { if (active) setParsed(result) })
       .catch(() => { if (active) setFailed(true) })
     return () => { active = false }
-  }, [backend, content, requestKey])
+  }, [backend, rendered, requestKey])
 
-  return <ContentRenderer content={content} parsed={failed ? null : parsed} backend={backend} repositoryId={repositoryId} documentPath={documentPath} repairProseMath={repairProseMath} />
+  return <ContentRenderer content={rendered} parsed={failed ? null : parsed} backend={backend} repositoryId={repositoryId} documentPath={documentPath} repairProseMath={repairProseMath} />
 }
 
 export function ContentRenderer({ content, parsed, backend, repositoryId, documentPath, repairProseMath = false }: ContentRendererProps) {

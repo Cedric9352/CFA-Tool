@@ -339,9 +339,9 @@ describe('App bootstrap and library', () => {
     renderApp({ ...preview, mode: 'tauri' })
     await screen.findByText('CFA Notes (preview)')
 
-    await user.click(screen.getByRole('button', { name: '公式' }))
+    await user.click(screen.getByRole('button', { name: '考点速查' }))
     await screen.findByRole('heading', { name: 'Time Value of Money', level: 2 })
-    const formulas = screen.getByRole('main', { name: '公式速查区' })
+    const formulas = screen.getByRole('main', { name: '考点速查区' })
     formulas.scrollTop = 560
     fireEvent.scroll(formulas)
 
@@ -349,8 +349,8 @@ describe('App bootstrap and library', () => {
     expect(formulas).toHaveClass('hidden')
     formulas.scrollTop = 0
 
-    await user.click(screen.getByRole('button', { name: '公式' }))
-    expect(screen.getByRole('main', { name: '公式速查区' })).toBe(formulas)
+    await user.click(screen.getByRole('button', { name: '考点速查' }))
+    expect(screen.getByRole('main', { name: '考点速查区' })).toBe(formulas)
     expect(formulas).toHaveClass('block')
     expect(formulas.scrollTop).toBe(560)
   })

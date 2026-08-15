@@ -161,6 +161,10 @@ export function createPreviewBackend(): Backend {
     { id: 3, repository_id: 1, relative_path: 'CFA L2/Equity Investments.md', heading: '估值', marker_index: 0, source_markdown: '- ==Buy== when the valuation supports it.\n\n  ![[pic_cf_build_up.png|438]]\n\n  $ROE = NI / Equity$', source_hash: 'preview-hash-roe', ai_markdown: null, ai_model: null, enriched_at: null, created_at: now, updated_at: now },
     { id: 4, repository_id: 1, relative_path: level3Citation.path, heading: 'Asset Allocation', marker_index: 0, source_markdown: '- $w_i = MV_i / MV_P$', source_hash: 'preview-hash-weight', ai_markdown: null, ai_model: null, enriched_at: null, created_at: now, updated_at: now },
     { id: 5, repository_id: 1, relative_path: 'CFA L2X/Should Not Match.md', heading: null, marker_index: 0, source_markdown: '- $x = 0$', source_hash: 'preview-hash-no-prefix-match', ai_markdown: null, ai_model: null, enriched_at: null, created_at: now, updated_at: now },
+    // A knowledge point extracted from a `cfa-mock` span. Markers are preserved
+// during indexing, so the stored markdown keeps the span exactly as written —
+// mirroring what `extract_marked_formulas` produces for the same source.
+    { id: 6, repository_id: 1, relative_path: level3Citation.path, heading: 'Rebalancing', marker_index: 1, source_markdown: '- <span class="cfa-mock">Rebalance when an asset class drifts beyond its tolerance band; calendar rebalancing sets fixed review dates.</span>', source_hash: 'preview-hash-mock-rebalance', ai_markdown: null, ai_model: null, enriched_at: null, created_at: now, updated_at: now },
   ]
   let nextId = 2
   let nextAssistantHistoryId = 1
@@ -307,7 +311,7 @@ export function createPreviewBackend(): Backend {
     enrichFormulasAi: async ({ repository_id, scope, config }) => {
       const pending = formulas.filter((formula) => formula.repository_id === repository_id && pathMatchesScope(formula.relative_path, scope) && !formula.ai_markdown)
       formulas = formulas.map((formula) => pending.some((item) => item.id === formula.id)
-        ? { ...formula, ai_markdown: `## 公式说明\n\n${formula.source_markdown}\n\n请结合适用场景与变量含义复习。`, ai_model: config.model, enriched_at: now, updated_at: now }
+        ? { ...formula, ai_markdown: `## 考点说明\n\n${formula.source_markdown}\n\n请结合适用场景与变量含义复习。`, ai_model: config.model, enriched_at: now, updated_at: now }
         : formula)
       return { total: pending.length, completed: pending.length, remaining: 0, batches: pending.length ? 1 : 0 }
     },

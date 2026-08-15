@@ -11,12 +11,12 @@ function renderApp(backend = createPreviewBackend()) {
 
 async function openFormulasTab(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByText('CFA Notes (preview)')
-  await user.click(screen.getByRole('button', { name: '公式' }))
-  await screen.findByRole('heading', { name: '公式速查' })
+  await user.click(screen.getByRole('button', { name: '考点速查' }))
+  await screen.findByRole('heading', { name: '考点速查' })
 }
 
 async function selectFormulaScope(user: ReturnType<typeof userEvent.setup>, scope: string) {
-  await user.click(screen.getByRole('button', { name: '公式 CFA Level' }))
+  await user.click(screen.getByRole('button', { name: '考点 CFA Level' }))
   await user.click(screen.getByRole('option', { name: scope }))
 }
 
@@ -32,7 +32,7 @@ describe('FormulaView', () => {
     const { container } = renderApp(backend)
     await openFormulasTab(user)
 
-    expect(await screen.findByRole('button', { name: '公式 CFA Level' })).toHaveTextContent('CFA L2')
+    expect(await screen.findByRole('button', { name: '考点 CFA Level' })).toHaveTextContent('CFA L2')
     expect(listDocuments).toHaveBeenCalledWith({ repository_id: 1 })
     expect(listFormulas).toHaveBeenCalledWith({ repository_id: 1, scope: 'CFA L2' })
     expect(await screen.findByRole('heading', { name: 'Time Value of Money', level: 2 })).toBeInTheDocument()
@@ -70,11 +70,11 @@ describe('FormulaView', () => {
     renderApp()
     await openFormulasTab(user)
 
-    const trigger = await screen.findByRole('button', { name: '公式 CFA Level' })
+    const trigger = await screen.findByRole('button', { name: '考点 CFA Level' })
     trigger.focus()
     await user.keyboard('{ArrowDown}')
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('listbox', { name: '公式 CFA Level' })).toBeInTheDocument()
+    expect(screen.getByRole('listbox', { name: '考点 CFA Level' })).toBeInTheDocument()
     await user.keyboard('{ArrowDown}{Enter}')
 
     expect(trigger).toHaveTextContent('CFA L3')
@@ -93,7 +93,7 @@ describe('FormulaView', () => {
     renderApp(backend)
     await openFormulasTab(user)
 
-    await screen.findByRole('button', { name: '公式 CFA Level' })
+    await screen.findByRole('button', { name: '考点 CFA Level' })
     await selectFormulaScope(user, 'CFA L3')
     expect(await screen.findByRole('heading', { name: 'Portfolio Management', level: 2 })).toBeInTheDocument()
     resolveL2?.([{ id: 99, repository_id: 1, relative_path: 'CFA L2/Stale.md', heading: 'Stale', marker_index: 0, source_markdown: '- stale formula', source_hash: 'stale', ai_markdown: null, ai_model: null, enriched_at: null, created_at: 0, updated_at: 0 }])
@@ -111,7 +111,7 @@ describe('FormulaView', () => {
     renderApp(backend)
     await openFormulasTab(user)
 
-    await user.click(screen.getByRole('button', { name: 'AI 补全公式' }))
+    await user.click(screen.getByRole('button', { name: 'AI 补全考点' }))
     await waitFor(() => expect(backend.enrichFormulasAi).toHaveBeenCalledWith(expect.objectContaining({ repository_id: 1, scope: 'CFA L2' })))
     await selectFormulaScope(user, 'CFA L3')
     expect(await screen.findByRole('heading', { name: 'Portfolio Management', level: 2 })).toBeInTheDocument()
@@ -128,14 +128,14 @@ describe('FormulaView', () => {
     await openFormulasTab(user)
 
     await user.selectOptions(screen.getByRole('combobox', { name: '选择科目' }), 'CFA L2/Equity Investments.md')
-    const searchbox = screen.getByRole('searchbox', { name: '搜索公式' })
+    const searchbox = screen.getByRole('searchbox', { name: '搜索考点' })
     await user.type(searchbox, 'ROE')
     expect(await screen.findByRole('heading', { name: 'Equity Investments', level: 2 })).toBeInTheDocument()
     expect(screen.queryByText('Compounding')).not.toBeInTheDocument()
 
     await user.clear(searchbox)
     await user.type(searchbox, '不存在的关键词')
-    expect(await screen.findByText('当前科目没有匹配的公式。')).toBeInTheDocument()
+    expect(await screen.findByText('当前科目没有匹配的考点。')).toBeInTheDocument()
   })
 
   it('masks formulas in self-test mode and reveals a card', async () => {
@@ -144,9 +144,9 @@ describe('FormulaView', () => {
     await openFormulasTab(user)
 
     await user.click(screen.getByRole('switch', { name: /遮挡自测/ }))
-    expect(screen.getAllByRole('button', { name: '显示被遮挡的公式' })).toHaveLength(2)
-    await user.click(screen.getAllByRole('button', { name: '显示被遮挡的公式' })[0])
-    expect(screen.getAllByRole('button', { name: '显示被遮挡的公式' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: '显示被遮挡的考点' })).toHaveLength(2)
+    await user.click(screen.getAllByRole('button', { name: '显示被遮挡的考点' })[0])
+    expect(screen.getAllByRole('button', { name: '显示被遮挡的考点' })).toHaveLength(1)
   })
 
   it('shows a scope empty state without listing formulas', async () => {
@@ -158,7 +158,7 @@ describe('FormulaView', () => {
     await openFormulasTab(user)
 
     expect(await screen.findByText(/未发现一级 CFA Level 目录/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '公式 CFA Level' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '考点 CFA Level' })).toBeDisabled()
     expect(listFormulas).not.toHaveBeenCalled()
   })
 
@@ -169,7 +169,7 @@ describe('FormulaView', () => {
     renderApp(backend)
     await openFormulasTab(user)
 
-    expect(screen.getByRole('button', { name: 'AI 补全公式' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'AI 补全考点' })).toBeDisabled()
     expect(screen.getByText(/配置 LLM API Key 后可使用 AI 补全/)).toBeInTheDocument()
     expect(enrich).not.toHaveBeenCalled()
   })
@@ -182,9 +182,23 @@ describe('FormulaView', () => {
     renderApp(backend)
     await openFormulasTab(user)
 
-    await user.click(screen.getByRole('button', { name: 'AI 补全公式' }))
+    await user.click(screen.getByRole('button', { name: 'AI 补全考点' }))
     await waitFor(() => expect(enrich).toHaveBeenCalledWith(expect.objectContaining({ repository_id: 1, scope: 'CFA L2' })))
     expect(await screen.findByText(/AI 补全完成：已整理 3 条，剩余 0 条。/)).toBeInTheDocument()
     expect(screen.getAllByText('AI 已整理')).toHaveLength(2)
+  })
+
+  it('renders mock/practice-pack knowledge points alongside formulas', async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await openFormulasTab(user)
+
+    await selectFormulaScope(user, 'CFA L3')
+    expect(await screen.findByRole('heading', { name: 'Portfolio Management', level: 2 })).toBeInTheDocument()
+    // The `cfa-mock`-extracted entry renders under its own heading, in addition
+    // to the existing Asset Allocation formula.
+    expect(screen.getByRole('heading', { name: 'Rebalancing' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Asset Allocation' })).toBeInTheDocument()
+    expect(await screen.findByText(/Rebalance when an asset class drifts/)).toBeInTheDocument()
   })
 })

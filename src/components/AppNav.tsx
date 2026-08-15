@@ -10,7 +10,7 @@ interface AppNavProps {
 
 const items = [
   { id: 'library' as const, label: '知识库', icon: BookOpen, shortcut: '1' },
-  { id: 'formulas' as const, label: '公式', icon: Sigma, shortcut: '5' },
+  { id: 'formulas' as const, label: '考点速查', icon: Sigma, shortcut: '5' },
   { id: 'assistant' as const, label: '学习助手', icon: MessageSquareText, shortcut: '2' },
   { id: 'daily' as const, label: '每日重点', icon: CalendarDays, shortcut: '3' },
   { id: 'question_bank' as const, label: '题库', icon: Globe2, shortcut: '4' },

@@ -176,17 +176,17 @@ export function FormulaView({ backend, repositories, aiConfig, apiKeyConfigured,
       ref={mainRef}
       className={`${active ? 'block' : 'hidden'} min-h-0 flex-1 overflow-y-auto bg-canvas`}
       id={active ? 'main-content' : undefined}
-      aria-label="公式速查区"
+      aria-label="考点速查区"
       onScroll={(event) => {
         if (contextKey) scrollPositionsRef.current.set(contextKey, event.currentTarget.scrollTop)
       }}
     >
       <div className="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
         <header className="mb-6 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-          <div><p className="eyebrow">Formula handbook</p><h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-ink sm:text-4xl">公式速查</h1><p className="mt-2 text-sm text-muted">只提取笔记中标记的公式条目；AI 整理结果会持久保存。</p></div>
+          <div><p className="eyebrow">Exam-point handbook</p><h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-ink sm:text-4xl">考点速查</h1><p className="mt-2 text-sm text-muted">只提取笔记中标记的公式与考点条目；AI 整理结果会持久保存。</p></div>
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
-            <StudyScopePicker repositories={repositories} repositoryId={repositoryId} repositoryLabel="公式知识库" onRepositoryChange={setRepositoryId} scopes={scopes} scope={scope} scopeLabel="公式 CFA Level" scopesLoading={scopesLoading} onScopeChange={setScope} />
-            <div className="flex flex-wrap justify-end gap-2"><button type="button" className={`panel-tab ${maskMode ? 'panel-tab-active' : ''}`} role="switch" aria-checked={maskMode} onClick={() => setMaskMode((value) => !value)}><EyeOff size={14} />遮挡自测</button><button type="button" className="secondary-button" disabled={enriching || repositoryId === null || !scope || scopesRepositoryId !== repositoryId || !apiKeyConfigured} onClick={() => void enrichAi()}><Sparkles size={14} />{enriching ? 'AI 补全中…' : 'AI 补全公式'}</button></div>
+            <StudyScopePicker repositories={repositories} repositoryId={repositoryId} repositoryLabel="考点知识库" onRepositoryChange={setRepositoryId} scopes={scopes} scope={scope} scopeLabel="考点 CFA Level" scopesLoading={scopesLoading} onScopeChange={setScope} />
+            <div className="flex flex-wrap justify-end gap-2"><button type="button" className={`panel-tab ${maskMode ? 'panel-tab-active' : ''}`} role="switch" aria-checked={maskMode} onClick={() => setMaskMode((value) => !value)}><EyeOff size={14} />遮挡自测</button><button type="button" className="secondary-button" disabled={enriching || repositoryId === null || !scope || scopesRepositoryId !== repositoryId || !apiKeyConfigured} onClick={() => void enrichAi()}><Sparkles size={14} />{enriching ? 'AI 补全中…' : 'AI 补全考点'}</button></div>
           </div>
         </header>
 
@@ -206,20 +206,20 @@ export function FormulaView({ backend, repositories, aiConfig, apiKeyConfigured,
             <button type="button" className="grid place-items-center rounded-xl border border-line bg-canvas text-muted transition hover:border-gold/40 hover:bg-gold/5 hover:text-ink disabled:cursor-not-allowed disabled:opacity-30" aria-label="下一科" title={activeSubjectIndex < subjects.length - 1 ? `下一科：${subjectLabel(subjects[activeSubjectIndex + 1])}` : '已经是最后一科'} disabled={activeSubjectIndex >= subjects.length - 1} onClick={() => selectSubject(subjects[activeSubjectIndex + 1])}><ChevronRight size={18} /></button>
           </div>}
           {!loading && !message && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted" role="status"><span>第 <strong className="font-semibold text-ink">{subjects.length ? activeSubjectIndex + 1 : 0}</strong> / {subjects.length} 科</span><span>本科 {activeSubjectFormulas.length} 条 · 全部 {formulas.length} 条</span></div>}
-          <label className="relative"><span className="sr-only">搜索公式</span><Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" /><input type="search" className="form-control w-full pl-9" aria-label="搜索公式" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`搜索 ${activeSubjectName || '当前科目'} 的公式内容或章节`} /></label>
+          <label className="relative"><span className="sr-only">搜索考点</span><Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" /><input type="search" className="form-control w-full pl-9" aria-label="搜索考点" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`搜索 ${activeSubjectName || '当前科目'} 的考点或公式内容`} /></label>
           {!loading && !message && search.trim() && <p className="text-xs text-muted">找到 {totalShown} 条匹配结果</p>}
         </div>}
 
         {scope && scopesRepositoryId === repositoryId && <>{message && <p className="mb-5 rounded-xl border border-line bg-panel p-4 text-sm text-muted" role="status">{message}</p>}
 
-        {loading ? <p className="rounded-2xl border border-line bg-panel p-10 text-center text-sm text-muted" role="status">正在加载公式…</p>
+        {loading ? <p className="rounded-2xl border border-line bg-panel p-10 text-center text-sm text-muted" role="status">正在加载考点…</p>
           : groups.length ? (
             <section>
               <h2 className="mb-3 font-serif text-lg font-semibold text-ink">{activeSubjectName}</h2>
               <div className="grid gap-4">
                 {groups.map(({ heading, items }) => (
                   <div key={heading || '(文档级)'}>
-                    <h3 className="mb-2 text-xs uppercase tracking-[0.14em] text-muted">{heading || '文档级公式'}</h3>
+                    <h3 className="mb-2 text-xs uppercase tracking-[0.14em] text-muted">{heading || '文档级考点'}</h3>
                     <ol className="grid gap-3 md:grid-cols-2">
                       {items.map((formula) => (
                         <FormulaCard key={formula.id} backend={backend} formula={formula} masked={maskMode && !revealed.has(formula.id)} onReveal={() => setRevealed((current) => new Set(current).add(formula.id))} onOpenSource={() => onOpenDocument({ repository_id: formula.repository_id, relative_path: formula.relative_path }, { heading: formula.heading, block_id: null })} />
@@ -230,7 +230,7 @@ export function FormulaView({ backend, repositories, aiConfig, apiKeyConfigured,
               </div>
             </section>
           )
-          : <p className="empty-state">{formulas.length ? '当前科目没有匹配的公式。' : `当前 ${scope} 暂无公式，请先在知识库视图中索引笔记。`}</p>}</>}
+          : <p className="empty-state">{formulas.length ? '当前科目没有匹配的考点。' : `当前 ${scope} 暂无考点，请先在知识库视图中索引笔记。`}</p>}</>}
       </div>
     </main>
   )
@@ -253,7 +253,7 @@ function FormulaCard({ backend, formula, masked, onReveal, onOpenSource }: Formu
   return (
     <li className="rounded-2xl border border-line bg-panel p-5 shadow-soft">
       {masked
-        ? <button type="button" className="grid w-full place-items-center rounded-xl border border-dashed border-line bg-canvas px-4 py-8 text-sm text-muted" aria-label="显示被遮挡的公式" onClick={onReveal}><EyeOff size={16} className="mb-2" />公式已遮挡，点击显示</button>
+        ? <button type="button" className="grid w-full place-items-center rounded-xl border border-dashed border-line bg-canvas px-4 py-8 text-sm text-muted" aria-label="显示被遮挡的考点" onClick={onReveal}><EyeOff size={16} className="mb-2" />考点已遮挡，点击显示</button>
         : <DeferredFormulaContent backend={backend} formula={formula} />}
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         {formula.ai_markdown && <span className="tag">AI 已整理</span>}
