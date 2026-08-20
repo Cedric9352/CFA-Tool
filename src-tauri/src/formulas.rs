@@ -57,14 +57,13 @@ pub fn extract_marked_formulas(content: &str) -> Vec<MarkedFormula> {
     }
 
     for (start, end) in outer {
-        let mut kept: Vec<String> = Vec::with_capacity(end - start + 1);
-        // An orphaned marked child — marked but enclosed by an unmarked list
-        // item — is extracted alone and reads out of context. Prepend the
-        // nearest less-indented unmarked parent item line (e.g. `Hotel`) as an
-        // anchor so the entry carries its topic with it.
-        if let Some(parent) = parent_context_line(&lines, start) {
-            kept.push(parent.to_string());
-        }
+        let context = parent_context_lines(&lines, start);
+        let mut kept: Vec<String> = Vec::with_capacity(end - start + context.len());
+        // A marked child whose ancestors are unmarked reads as a bare fragment.
+        // Prepend the complete ancestor path (one first line per list level),
+        // from the top-level topic down to the immediate parent, so a card such
+        // as `Surplus at risk` also says `Pension funds → Typical risk measures`.
+        kept.extend(context.into_iter().map(str::to_string));
         kept.extend(lines[start..end].iter().map(|line| line.text.to_string()));
         let source_markdown = dedent(kept);
         if source_markdown.is_empty() {
@@ -140,7 +139,7 @@ fn is_marked_item(line: &IndexedLine<'_>) -> bool {
 }
 
 /// Whether `line` begins a list item (`- `/`* `/`+ `), regardless of any marker.
-/// Used to locate the unmarked parent item that gives an orphaned marked child
+/// Used to locate the unmarked ancestor path that gives an orphaned marked child
 /// its context.
 fn is_list_item(line: &IndexedLine<'_>) -> bool {
     if line.fenced || line.blank {
@@ -150,35 +149,36 @@ fn is_list_item(line: &IndexedLine<'_>) -> bool {
     trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ ")
 }
 
-/// A marked child that marks only the child — not its enclosing list item — is
-/// extracted as a bare fragment (`- <span ...>Consumer credit</span>`), which
-/// reads out of context. To make such an entry self-explanatory we prepend the
-/// nearest less-indented, unmarked list item above it (e.g. `Hotel`), which is
-/// the closest prose that anchors the fragment to its topic. We stop as soon as
-/// we meet a line indented shallower than the marked item unless it both is a
-/// list item and carries no marker of its own; a marked ancestor is handled by
-/// the outermost-block merge instead, and a heading does not count as a parent
-/// (it already doubles as the entry's group heading).
-fn parent_context_line<'a>(lines: &'a [IndexedLine<'_>], start: usize) -> Option<&'a str> {
-    let item_indent = lines[start].indent;
+/// A marked child whose enclosing list items are unmarked is otherwise extracted
+/// as a bare fragment. Return its complete ancestor path, one first line per list
+/// level, ordered from the top-level topic to the immediate parent. For example:
+/// `Pension funds` → `Typical risk measures` gives `Surplus at risk` enough
+/// context to stand alone. Only first lines are included, so siblings and parent
+/// continuation blocks do not make the card balloon in size. A marked ancestor
+/// is handled by the outermost-block merge instead; a heading ends the search
+/// because it is already shown as the entry's group heading.
+fn parent_context_lines<'a>(lines: &'a [IndexedLine<'_>], start: usize) -> Vec<&'a str> {
+    let mut current_indent = lines[start].indent;
     let mut index = start;
-    while index > 0 {
+    let mut ancestors = Vec::new();
+
+    while index > 0 && current_indent > 0 {
         index -= 1;
         let line = &lines[index];
-        if line.fenced || line.blank {
+        if line.fenced || line.blank || line.indent >= current_indent {
             continue;
         }
-        // A shallower line is the boundary above. If it is the parent list item
-        // we want, keep it; otherwise it is a heading/paragraph and bailing out
-        // keeps us from bubbling up past the topical break.
-        if line.indent < item_indent {
-            if is_list_item(line) && !is_marked_item(line) {
-                return Some(line.text);
-            }
-            return None;
+        // The first shallower line at each level must be the enclosing list-item
+        // opener. A heading/paragraph (or marked item) is a topical boundary.
+        if !is_list_item(line) || is_marked_item(line) {
+            break;
         }
+        ancestors.push(line.text);
+        current_indent = line.indent;
     }
-    None
+
+    ancestors.reverse();
+    ancestors
 }
 
 /// End (exclusive) of the list item starting at `start`: its own line plus
@@ -436,16 +436,15 @@ mod tests {
     }
 
     #[test]
-    fn orphaned_marked_child_inherits_nearest_unmarked_parent_item() {
-        // Only the child is marked; the enclosing list item `Hotel` is plain.
-        let content = "# Real estate\n\n## Investment characteristics\n\n- Investment characteristics\n  - Hotel\n    - <span class=\"cfa-mock\">[E1S1-39]</span>Consumer credit\n";
+    fn orphaned_marked_child_inherits_full_unmarked_ancestor_path() {
+        // Only the child is marked; both enclosing list items are plain.
+        let content = "# Real estate\n\n## Property types\n\n- Investment characteristics\n  - Hotel\n    - <span class=\"cfa-mock\">[E1S1-39]</span>Consumer credit\n";
         let formulas = extract_marked_formulas(content);
         assert_eq!(formulas.len(), 1);
-        // The bare fragment now carries its nearest unmarked parent (`Hotel`)
-        // as an anchoring line, so the entry reads `Hotel` then the mock point.
+        // The fragment carries the complete path, not only the immediate parent.
         assert_eq!(
             formulas[0].source_markdown,
-            "- Hotel\n  - <span class=\"cfa-mock\">[E1S1-39]</span>Consumer credit"
+            "- Investment characteristics\n  - Hotel\n    - <span class=\"cfa-mock\">[E1S1-39]</span>Consumer credit"
         );
     }
 
@@ -490,15 +489,24 @@ mod tests {
     }
 
     #[test]
-    fn inherits_parent_strips_no_indent_below_parent() {
-        // When the orphan child sits two levels deep, the inherited parent line
-        // is the nearest shallower item only (one level up), not a grandparent.
+    fn inherits_every_ancestor_but_keeps_original_indent_relationships() {
         let content = "- Grand topic\n  - Direct parent\n    - <span class=\"cfa-mock\">Leaf point</span>\n";
         let formulas = extract_marked_formulas(content);
         assert_eq!(formulas.len(), 1);
         assert_eq!(
             formulas[0].source_markdown,
-            "- Direct parent\n  - <span class=\"cfa-mock\">Leaf point</span>"
+            "- Grand topic\n  - Direct parent\n    - <span class=\"cfa-mock\">Leaf point</span>"
+        );
+    }
+
+    #[test]
+    fn risk_measure_point_inherits_pension_fund_context() {
+        let content = "## Choices of risk measures\n\n- Pension funds（ALM）\n  - Typical risk measures\n    - Sensitivity measures\n    - <span class=\"cfa-practice-pack\">[PP-66]</span>⭐️Surplus at risk: A - L\n    - Interest rate and curve risk\n- Insurers\n";
+        let formulas = extract_marked_formulas(content);
+        assert_eq!(formulas.len(), 1);
+        assert_eq!(
+            formulas[0].source_markdown,
+            "- Pension funds（ALM）\n  - Typical risk measures\n    - <span class=\"cfa-practice-pack\">[PP-66]</span>⭐️Surplus at risk: A - L"
         );
     }
 }
