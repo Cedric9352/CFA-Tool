@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode, RefObject } from 'react'
+import type { Element as HastElement, Nodes as HastNode, Root as HastRoot } from 'hast'
+import type { VFile } from 'vfile'
 import Markdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
@@ -6,7 +9,13 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { normalizeAssistantMarkdownMath } from '../lib/markdownMath'
-import type { Backend, Citation, MarkdownEmbed, ParsedMarkdown } from '../types'
+import {
+  applyUserHighlights,
+  getUserFormulaHighlightSelection,
+  removeUserHighlightWrappers,
+  type UserHighlightSelection,
+} from '../lib/userHighlights'
+import type { Backend, Citation, MarkdownEmbed, ParsedMarkdown, UserHighlight } from '../types'
 
 interface ContentRendererProps {
   content: string
@@ -15,6 +24,10 @@ interface ContentRendererProps {
   repositoryId?: number
   documentPath?: string
   repairProseMath?: boolean
+  containerRef?: RefObject<HTMLDivElement | null>
+  userHighlights?: UserHighlight[]
+  onUserHighlightClick?: (highlight: UserHighlight, rect: DOMRect) => void
+  onUserFormulaClick?: (selection: UserHighlightSelection) => void
 }
 
 type ExtensionKind = 'embed' | 'highlight' | 'property'
@@ -77,6 +90,86 @@ function extensionMarkdown(parsed: ParsedMarkdown) {
     return `${line.replace(new RegExp(`\\s*\\^${block.id}\\s*$`), '')} [obsidian-block](#cfa-block-${block.index})`
   }).join('\n')
   return withBlockAnchors.replace(/\[\[#\^([A-Za-z0-9_-]+)(?:\|([^\]\n]+))?\]\]/g, (_match, blockId: string, alias?: string) => `[${alias?.trim() || blockId}](#cfa-local-block-${blockId})`)
+}
+
+const formulaAnchorDataKey = 'cfaFormulaAnchors'
+const formulaContextLength = 96
+
+type FormulaAnchor = {
+  exactText: string
+  prefix: string
+  suffix: string
+  startOffset: number
+  endOffset: number
+}
+
+function walkHastElements(
+  node: HastRoot | HastElement,
+  visit: (element: HastElement, parent: HastRoot | HastElement) => void,
+) {
+  for (const child of node.children) {
+    if (child.type !== 'element') continue
+    visit(child, node)
+    walkHastElements(child, visit)
+  }
+}
+
+function hastText(node: HastNode): string {
+  if (node.type === 'text') return node.value
+  if (!('children' in node)) return ''
+  return node.children.map((child) => hastText(child)).join('')
+}
+
+function rehypeCaptureFormulaAnchors(options: { markdown: string }) {
+  return (tree: HastRoot, file: VFile) => {
+    const anchors: FormulaAnchor[] = []
+    walkHastElements(tree, (element, parent) => {
+      const classes = Array.isArray(element.properties.className) ? element.properties.className : []
+      if (
+        !classes.includes('language-math') &&
+        !classes.includes('math-inline') &&
+        !classes.includes('math-display')
+      ) return
+      const position = element.position ?? (
+        element.tagName === 'code' &&
+        parent.type === 'element' &&
+        parent.tagName === 'pre'
+          ? parent.position
+          : undefined
+      )
+      const startOffset = position?.start.offset
+      const endOffset = position?.end.offset
+      const exactText = hastText(element).replace(/\r\n?/g, '\n').trim()
+      if (startOffset === undefined || endOffset === undefined || endOffset <= startOffset || !exactText) return
+      anchors.push({
+        exactText,
+        prefix: options.markdown.slice(Math.max(0, startOffset - formulaContextLength), startOffset),
+        suffix: options.markdown.slice(endOffset, endOffset + formulaContextLength),
+        startOffset,
+        endOffset,
+      })
+    })
+    ;(file.data as Record<string, unknown>)[formulaAnchorDataKey] = anchors
+  }
+}
+
+function rehypeDecorateFormulaAnchors() {
+  return (tree: HastRoot, file: VFile) => {
+    const anchors = (file.data as Record<string, unknown>)[formulaAnchorDataKey]
+    if (!Array.isArray(anchors)) return
+    let index = 0
+    walkHastElements(tree, (element) => {
+      const classes = Array.isArray(element.properties.className) ? element.properties.className : []
+      if (!classes.includes('katex') && !classes.includes('katex-error')) return
+      const anchor = anchors[index++] as FormulaAnchor | undefined
+      if (!anchor || !classes.includes('katex')) return
+      element.properties['data-cfa-formula-source'] = anchor.exactText
+      element.properties['data-cfa-formula-prefix'] = anchor.prefix
+      element.properties['data-cfa-formula-suffix'] = anchor.suffix
+      element.properties['data-cfa-formula-start'] = String(anchor.startOffset)
+      element.properties['data-cfa-formula-end'] = String(anchor.endOffset)
+    })
+  }
 }
 
 function citationLabel(citation: Citation) {
@@ -155,63 +248,108 @@ export function ParsedContentRenderer({ content, backend, repositoryId, document
   return <ContentRenderer content={rendered} parsed={failed ? null : parsed} backend={backend} repositoryId={repositoryId} documentPath={documentPath} repairProseMath={repairProseMath} />
 }
 
-export function ContentRenderer({ content, parsed, backend, repositoryId, documentPath, repairProseMath = false }: ContentRendererProps) {
-  const markdown = parsed ? extensionMarkdown(parsed) : repairProseMath ? normalizeAssistantMarkdownMath(content) : content
+export function ContentRenderer({ content, parsed, backend, repositoryId, documentPath, repairProseMath = false, containerRef, userHighlights = [], onUserHighlightClick, onUserFormulaClick }: ContentRendererProps) {
+  const markdown = useMemo(
+    () => parsed ? extensionMarkdown(parsed) : repairProseMath ? normalizeAssistantMarkdownMath(content) : content,
+    [content, parsed, repairProseMath],
+  )
+  const internalRef = useRef<HTMLDivElement | null>(null)
+  const rootRef = containerRef ?? internalRef
+  const components = useMemo(() => ({
+    h1: ({ children }: { children?: ReactNode }) => <div className="sr-only">{children}</div>,
+    a: ({ href, children }: { href?: string; children?: ReactNode }) => {
+      const highlightMatch = href?.match(/^#cfa-highlight-(\d+)$/)
+      if (highlightMatch && parsed) return <mark>{parsed.highlights[Number(highlightMatch[1])]?.text}</mark>
+
+      const embedMatch = href?.match(/^#cfa-embed-(\d+)$/)
+      if (embedMatch && parsed) {
+        const embed = parsed.embeds[Number(embedMatch[1])]
+        if (!embed) return null
+        if (backend && repositoryId !== undefined && documentPath && isImageEmbed(embed)) {
+          return <EmbeddedImage backend={backend} repositoryId={repositoryId} documentPath={documentPath} embed={embed} />
+        }
+        const label = citationLabel(embed.target)
+        return <a className="obsidian-embed" href={embed.target.block_id ? `#${encodeURIComponent(embed.target.block_id)}` : '#main-content'} aria-label={`嵌入引用：${label}`}><span>{embed.alias ?? embed.target.path}</span><small>{label}</small></a>
+      }
+
+      const propertyMatch = href?.match(/^#cfa-property-(\d+)$/)
+      if (propertyMatch && parsed) {
+        const property = parsed.property_spans[Number(propertyMatch[1])]
+        if (!property) return null
+        return <span className="obsidian-properties" aria-label="PP 属性">{Object.entries(property.properties).map(([key, value]) => <span className="tag tag-muted" key={key}>{key}={value}</span>)}</span>
+      }
+
+      const blockMatch = href?.match(/^#cfa-block-(\d+)$/)
+      if (blockMatch && parsed) {
+        const block = parsed.block_ids[Number(blockMatch[1])]
+        return block ? <span id={block.id} className="obsidian-block-anchor" aria-label={`块锚点 ${block.id}`} /> : null
+      }
+
+      const localBlockMatch = href?.match(/^#cfa-local-block-([A-Za-z0-9_-]+)$/)
+      if (localBlockMatch) {
+        const blockId = localBlockMatch[1]
+        return <a href={`#${encodeURIComponent(blockId)}`} onClick={(event) => {
+          event.preventDefault()
+          const root = event.currentTarget.closest('.study-prose')
+          const target = root?.querySelector(`#${CSS.escape(blockId)}`)
+          if (!target) return
+          target.scrollIntoView?.({ block: 'start', behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' })
+          target.classList.add('citation-target-flash')
+          window.setTimeout(() => target.classList.remove('citation-target-flash'), 1800)
+        }}>{children}</a>
+      }
+
+      return <a href={href}>{children}</a>
+    },
+  }), [backend, documentPath, parsed, repositoryId])
+  const renderedMarkdown = useMemo(() => (
+    <Markdown
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[
+        rehypeRaw,
+        [rehypeSanitize, sanitizeSchema],
+        [rehypeCaptureFormulaAnchors, { markdown }],
+        rehypeKatex,
+        rehypeDecorateFormulaAnchors,
+      ]}
+      components={components}
+    >
+      {markdown}
+    </Markdown>
+  ), [components, markdown])
+
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    applyUserHighlights(root, userHighlights)
+    return () => removeUserHighlightWrappers(root)
+  }, [markdown, rootRef, userHighlights])
+
   return (
-    <div className="study-prose">
-      <Markdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
-        components={{
-          h1: ({ children }) => <div className="sr-only">{children}</div>,
-          a: ({ href, children }) => {
-            const highlightMatch = href?.match(/^#cfa-highlight-(\d+)$/)
-            if (highlightMatch && parsed) return <mark>{parsed.highlights[Number(highlightMatch[1])]?.text}</mark>
-
-            const embedMatch = href?.match(/^#cfa-embed-(\d+)$/)
-            if (embedMatch && parsed) {
-              const embed = parsed.embeds[Number(embedMatch[1])]
-              if (!embed) return null
-              if (backend && repositoryId !== undefined && documentPath && isImageEmbed(embed)) {
-                return <EmbeddedImage backend={backend} repositoryId={repositoryId} documentPath={documentPath} embed={embed} />
-              }
-              const label = citationLabel(embed.target)
-              return <a className="obsidian-embed" href={embed.target.block_id ? `#${encodeURIComponent(embed.target.block_id)}` : '#main-content'} aria-label={`嵌入引用：${label}`}><span>{embed.alias ?? embed.target.path}</span><small>{label}</small></a>
-            }
-
-            const propertyMatch = href?.match(/^#cfa-property-(\d+)$/)
-            if (propertyMatch && parsed) {
-              const property = parsed.property_spans[Number(propertyMatch[1])]
-              if (!property) return null
-              return <span className="obsidian-properties" aria-label="PP 属性">{Object.entries(property.properties).map(([key, value]) => <span className="tag tag-muted" key={key}>{key}={value}</span>)}</span>
-            }
-
-            const blockMatch = href?.match(/^#cfa-block-(\d+)$/)
-            if (blockMatch && parsed) {
-              const block = parsed.block_ids[Number(blockMatch[1])]
-              return block ? <span id={block.id} className="obsidian-block-anchor" aria-label={`块锚点 ${block.id}`} /> : null
-            }
-
-            const localBlockMatch = href?.match(/^#cfa-local-block-([A-Za-z0-9_-]+)$/)
-            if (localBlockMatch) {
-              const blockId = localBlockMatch[1]
-              return <a href={`#${encodeURIComponent(blockId)}`} onClick={(event) => {
-                event.preventDefault()
-                const root = event.currentTarget.closest('.study-prose')
-                const target = root?.querySelector(`#${CSS.escape(blockId)}`)
-                if (!target) return
-                target.scrollIntoView?.({ block: 'start', behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' })
-                target.classList.add('citation-target-flash')
-                window.setTimeout(() => target.classList.remove('citation-target-flash'), 1800)
-              }}>{children}</a>
-            }
-
-            return <a href={href}>{children}</a>
-          },
-        }}
-      >
-        {markdown}
-      </Markdown>
+    <div
+      ref={rootRef}
+      className="study-prose"
+      onClick={(event) => {
+        const root = rootRef.current
+        if (!root) return
+        const eventTarget = event.target as HTMLElement
+        const highlighted = eventTarget.closest<HTMLElement>('[data-cfa-user-highlight]')
+        if (highlighted && root.contains(highlighted)) {
+          const id = Number(highlighted.dataset.userHighlightId)
+          const highlight = userHighlights.find((item) => item.id === id)
+          if (highlight && onUserHighlightClick) {
+            onUserHighlightClick(highlight, highlighted.getBoundingClientRect())
+          }
+          return
+        }
+        if (!onUserFormulaClick) return
+        const formula = eventTarget.closest<HTMLElement>('.katex[data-cfa-formula-source]')
+        if (!formula || !root.contains(formula)) return
+        const selection = getUserFormulaHighlightSelection(root, formula)
+        if (selection) onUserFormulaClick(selection)
+      }}
+    >
+      {renderedMarkdown}
     </div>
   )
 }

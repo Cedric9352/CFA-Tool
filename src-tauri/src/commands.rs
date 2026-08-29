@@ -466,6 +466,42 @@ pub fn read_document(
 }
 
 #[tauri::command]
+pub fn list_highlights(
+    database: State<'_, Database>,
+    input: ReadDocumentInput,
+) -> CommandResult<Vec<UserHighlight>> {
+    database
+        .list_highlights(input.repository_id, &input.relative_path)
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn create_highlight(
+    database: State<'_, Database>,
+    input: CreateHighlightInput,
+) -> CommandResult<UserHighlight> {
+    database.create_highlight(input).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn update_highlight_color(
+    database: State<'_, Database>,
+    input: UpdateHighlightColorInput,
+) -> CommandResult<UserHighlight> {
+    database
+        .update_highlight_color(input)
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn delete_highlight(
+    database: State<'_, Database>,
+    input: HighlightIdInput,
+) -> CommandResult<()> {
+    database.delete_highlight(input).map_err(CommandError::from)
+}
+
+#[tauri::command]
 pub fn read_attachment(
     database: State<'_, Database>,
     input: ReadAttachmentInput,

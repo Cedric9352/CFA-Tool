@@ -1,5 +1,5 @@
 use cfa_tool_lib::db::Database;
-use cfa_tool_lib::models::{CorrectionState, DailyFocusItem, DailyFocusResult};
+use cfa_tool_lib::models::{CorrectionState, DailyFocusItem, DailyFocusResult, HighlightKind};
 use rusqlite::Connection;
 use tempfile::tempdir;
 
@@ -121,4 +121,47 @@ fn migrates_legacy_daily_focus_to_cfa_l2_and_updates_uniqueness() {
         database.get_daily_focus(1, "CFA L1", "2026-07-29").unwrap(),
         Some(other_scope)
     );
+}
+
+#[test]
+fn migrates_legacy_highlights_to_text_kind() {
+    let directory = tempdir().unwrap();
+    let database_path = directory.path().join("legacy-highlights.sqlite3");
+    let connection = Connection::open(&database_path).unwrap();
+    connection
+        .execute_batch(
+            "PRAGMA foreign_keys = ON;
+             CREATE TABLE repositories (
+                 id INTEGER PRIMARY KEY,
+                 name TEXT NOT NULL,
+                 path TEXT NOT NULL UNIQUE,
+                 created_at INTEGER NOT NULL,
+                 updated_at INTEGER NOT NULL
+             );
+             CREATE TABLE highlights (
+                 id INTEGER PRIMARY KEY,
+                 repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+                 relative_path TEXT NOT NULL,
+                 color TEXT NOT NULL CHECK(color IN ('yellow', 'green', 'blue', 'pink', 'purple', 'orange')),
+                 exact_text TEXT NOT NULL,
+                 prefix TEXT NOT NULL,
+                 suffix TEXT NOT NULL,
+                 start_offset INTEGER NOT NULL,
+                 end_offset INTEGER NOT NULL,
+                 source_hash TEXT NOT NULL,
+                 created_at INTEGER NOT NULL,
+                 updated_at INTEGER NOT NULL
+             );
+             INSERT INTO repositories VALUES (1, 'legacy', 'legacy', 0, 0);
+             INSERT INTO highlights VALUES
+                 (7, 1, 'note.md', 'yellow', 'duration', 'The ', ' is important.', 4, 12, 'hash', 1, 1);",
+        )
+        .unwrap();
+    drop(connection);
+
+    let database = Database::open(&database_path).unwrap();
+    let highlights = database.list_highlights(1, "note.md").unwrap();
+    assert_eq!(highlights.len(), 1);
+    assert_eq!(highlights[0].id, 7);
+    assert_eq!(highlights[0].kind, HighlightKind::Text);
 }

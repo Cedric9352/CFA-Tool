@@ -48,7 +48,10 @@ pub fn extract_marked_formulas(content: &str) -> Vec<MarkedFormula> {
         if !is_marked_item(&lines[start]) {
             continue;
         }
-        if outer.iter().any(|(open, end)| start >= *open && start < *end) {
+        if outer
+            .iter()
+            .any(|(open, end)| start >= *open && start < *end)
+        {
             // This marked line belongs to an enclosing block already chosen as
             // outermost; do not start a nested entry here.
             continue;
@@ -235,9 +238,7 @@ fn is_span_open_tag(text: &str, key_start: usize) -> bool {
     let Some(tag_open) = text[..key_start].rfind('<') else {
         return false;
     };
-    text[tag_open..]
-        .trim_start_matches('<')
-        .starts_with("span")
+    text[tag_open..].trim_start_matches('<').starts_with("span")
 }
 
 /// Turn the kept lines into standalone Markdown: drop a bullet-only first
@@ -303,8 +304,14 @@ mod tests {
         let content = "- $FV_N = PV(1+r)^N$ <!-- cfa-formula -->\n* $PV = FV_N/(1+r)^N$ <!-- cfa-formula -->\n+ plain\n";
         let formulas = extract_marked_formulas(content);
         assert_eq!(formulas.len(), 2);
-        assert_eq!(formulas[0].source_markdown, "- $FV_N = PV(1+r)^N$ <!-- cfa-formula -->");
-        assert_eq!(formulas[1].source_markdown, "* $PV = FV_N/(1+r)^N$ <!-- cfa-formula -->");
+        assert_eq!(
+            formulas[0].source_markdown,
+            "- $FV_N = PV(1+r)^N$ <!-- cfa-formula -->"
+        );
+        assert_eq!(
+            formulas[1].source_markdown,
+            "* $PV = FV_N/(1+r)^N$ <!-- cfa-formula -->"
+        );
         assert_eq!(formulas[1].marker_index, 1);
     }
 
@@ -323,11 +330,18 @@ mod tests {
 
     #[test]
     fn sibling_marked_items_are_extracted_separately() {
-        let content = "# Note\n\n- <!-- cfa-formula -->\n  First.\n\n- <!-- cfa-formula -->\n  Second.\n";
+        let content =
+            "# Note\n\n- <!-- cfa-formula -->\n  First.\n\n- <!-- cfa-formula -->\n  Second.\n";
         let formulas = extract_marked_formulas(content);
         assert_eq!(formulas.len(), 2);
-        assert_eq!(formulas[0].source_markdown, "- <!-- cfa-formula -->\n  First.");
-        assert_eq!(formulas[1].source_markdown, "- <!-- cfa-formula -->\n  Second.");
+        assert_eq!(
+            formulas[0].source_markdown,
+            "- <!-- cfa-formula -->\n  First."
+        );
+        assert_eq!(
+            formulas[1].source_markdown,
+            "- <!-- cfa-formula -->\n  Second."
+        );
         assert_eq!(formulas[1].marker_index, 1);
     }
 
@@ -348,7 +362,10 @@ mod tests {
         let content = "# Note\n\n```\n- <!-- cfa-formula -->\n  $fake = 1$\n```\n\n- <!-- cfa-formula -->\n  $real = 2$\n\n~~~\n- <!-- cfa-formula -->\n~~~\n";
         let formulas = extract_marked_formulas(content);
         assert_eq!(formulas.len(), 1);
-        assert_eq!(formulas[0].source_markdown, "- <!-- cfa-formula -->\n  $real = 2$");
+        assert_eq!(
+            formulas[0].source_markdown,
+            "- <!-- cfa-formula -->\n  $real = 2$"
+        );
     }
 
     #[test]
@@ -384,7 +401,8 @@ mod tests {
 
     #[test]
     fn extracts_mock_span_wrapping_only_part_and_keeps_it() {
-        let content = "- Watch the <span class=\"cfa-mock\">yield curve</span> for a flattening signal.\n";
+        let content =
+            "- Watch the <span class=\"cfa-mock\">yield curve</span> for a flattening signal.\n";
         let formulas = extract_marked_formulas(content);
         assert_eq!(formulas.len(), 1);
         assert_eq!(
@@ -406,7 +424,8 @@ mod tests {
 
     #[test]
     fn overlapping_formula_marker_and_span_keeps_both() {
-        let content = "# Note\n\n- <span class=\"cfa-mock\">$D_1 = D_0(1+g)$</span> <!-- cfa-formula -->\n";
+        let content =
+            "# Note\n\n- <span class=\"cfa-mock\">$D_1 = D_0(1+g)$</span> <!-- cfa-formula -->\n";
         let formulas = extract_marked_formulas(content);
         assert_eq!(formulas.len(), 1);
         assert_eq!(formulas[0].marker_index, 0);
@@ -466,7 +485,8 @@ mod tests {
     fn does_not_inherit_across_heading_when_no_parent_item_exists() {
         // An orphaned marked item directly under a heading has no enclosing list
         // item; the heading is not treated as a parent, so nothing is prepended.
-        let content = "## Valuation\n\n- <span class=\"cfa-practice-pack\">[PP-68]</span>Merger arbitrage\n";
+        let content =
+            "## Valuation\n\n- <span class=\"cfa-practice-pack\">[PP-68]</span>Merger arbitrage\n";
         let formulas = extract_marked_formulas(content);
         assert_eq!(formulas.len(), 1);
         assert_eq!(
@@ -490,7 +510,8 @@ mod tests {
 
     #[test]
     fn inherits_every_ancestor_but_keeps_original_indent_relationships() {
-        let content = "- Grand topic\n  - Direct parent\n    - <span class=\"cfa-mock\">Leaf point</span>\n";
+        let content =
+            "- Grand topic\n  - Direct parent\n    - <span class=\"cfa-mock\">Leaf point</span>\n";
         let formulas = extract_marked_formulas(content);
         assert_eq!(formulas.len(), 1);
         assert_eq!(

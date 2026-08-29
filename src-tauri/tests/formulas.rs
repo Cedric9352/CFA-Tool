@@ -38,16 +38,19 @@ fn indexes_marked_formulas_with_heading_and_marker_index() {
     assert_eq!(formulas[0].heading.as_deref(), Some("Compounding"));
     assert_eq!(
         formulas[0].source_markdown,
-        "For a present value $PV$:\n\n$$FV_N = PV(1+r)^N$$"
+        "- <!-- cfa-formula -->\n  For a present value $PV$:\n\n  $$FV_N = PV(1+r)^N$$"
     );
     assert_eq!(formulas[0].ai_markdown, None);
     assert_eq!(formulas[1].marker_index, 1);
-    assert_eq!(formulas[1].source_markdown, "- $PV = FV_N/(1+r)^N$");
+    assert_eq!(
+        formulas[1].source_markdown,
+        "- $PV = FV_N/(1+r)^N$ <!-- cfa-formula -->"
+    );
     assert_eq!(formulas[1].heading.as_deref(), Some("Compounding"));
 }
 
 #[test]
-fn nested_marked_item_is_stored_separately_and_cut_from_parent() {
+fn nested_marked_item_is_merged_into_the_outer_parent() {
     let notes = tempdir().unwrap();
     write_formula(
         &notes,
@@ -58,10 +61,11 @@ fn nested_marked_item_is_stored_separately_and_cut_from_parent() {
     let repository_id = add_indexed_repository(&database, &notes);
 
     let formulas = database.list_formulas(repository_id, "CFA L2").unwrap();
-    assert_eq!(formulas.len(), 2);
-    assert_eq!(formulas[0].source_markdown, "Parent text.\nParent tail.");
-    assert_eq!(formulas[1].source_markdown, "Child text.");
-    assert!(formulas[0].source_hash != formulas[1].source_hash);
+    assert_eq!(formulas.len(), 1);
+    assert_eq!(
+        formulas[0].source_markdown,
+        "- <!-- cfa-formula -->\n  Parent text.\n  - <!-- cfa-formula -->\n    Child text.\n  Parent tail."
+    );
 }
 
 #[test]

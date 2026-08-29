@@ -72,6 +72,118 @@ pub struct DocumentContent {
     pub mtime_ns: i64,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum HighlightKind {
+    Text,
+    Formula,
+}
+
+impl HighlightKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Formula => "formula",
+        }
+    }
+}
+
+impl TryFrom<&str> for HighlightKind {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "text" => Ok(Self::Text),
+            "formula" => Ok(Self::Formula),
+            _ => Err(format!("unknown highlight kind: {value}")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum HighlightColor {
+    Yellow,
+    Green,
+    Blue,
+    Pink,
+    Purple,
+    Orange,
+}
+
+impl HighlightColor {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Yellow => "yellow",
+            Self::Green => "green",
+            Self::Blue => "blue",
+            Self::Pink => "pink",
+            Self::Purple => "purple",
+            Self::Orange => "orange",
+        }
+    }
+}
+
+impl TryFrom<&str> for HighlightColor {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value {
+            "yellow" => Ok(Self::Yellow),
+            "green" => Ok(Self::Green),
+            "blue" => Ok(Self::Blue),
+            "pink" => Ok(Self::Pink),
+            "purple" => Ok(Self::Purple),
+            "orange" => Ok(Self::Orange),
+            _ => Err(format!("unknown highlight color: {value}")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UserHighlight {
+    pub id: i64,
+    pub repository_id: i64,
+    pub relative_path: String,
+    pub kind: HighlightKind,
+    pub color: HighlightColor,
+    pub exact_text: String,
+    pub prefix: String,
+    pub suffix: String,
+    pub start_offset: usize,
+    pub end_offset: usize,
+    pub source_hash: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CreateHighlightInput {
+    pub repository_id: i64,
+    pub relative_path: String,
+    pub kind: HighlightKind,
+    pub color: HighlightColor,
+    pub exact_text: String,
+    pub prefix: String,
+    pub suffix: String,
+    pub start_offset: usize,
+    pub end_offset: usize,
+    pub source_hash: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UpdateHighlightColorInput {
+    pub repository_id: i64,
+    pub highlight_id: i64,
+    pub color: HighlightColor,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HighlightIdInput {
+    pub repository_id: i64,
+    pub highlight_id: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ReadAttachmentInput {
     pub repository_id: i64,

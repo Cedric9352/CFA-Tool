@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { normalizeAssistantMarkdownMath } from '../lib/markdownMath'
 import { createPreviewBackend } from '../preview/backend'
-import type { ParsedMarkdown } from '../types'
+import type { ParsedMarkdown, UserHighlight } from '../types'
 import { ContentRenderer, InlineContentRenderer, ParsedContentRenderer } from './ContentRenderer'
 
 describe('ContentRenderer', () => {
@@ -10,6 +10,77 @@ describe('ContentRenderer', () => {
     expect(screen.getByRole('heading', { name: 'Formula' })).toBeInTheDocument()
     expect(screen.getByRole('table')).toBeInTheDocument()
     expect(container.querySelector('.katex')).toBeInTheDocument()
+  })
+
+  it('decorates inline and display KaTeX roots with source anchors', () => {
+    const content = 'Before $PV = FV/(1+r)^N$ after.\n\n$$\nR = D/P\n$$\n\nDone.'
+    const { container } = render(<ContentRenderer content={content} />)
+    const formulas = container.querySelectorAll<HTMLElement>('.katex[data-cfa-formula-source]')
+    expect(formulas).toHaveLength(2)
+
+    const inlineStart = content.indexOf('$PV')
+    const inlineEnd = content.indexOf('$ after.') + 1
+    expect(formulas[0]).toHaveAttribute('data-cfa-formula-source', 'PV = FV/(1+r)^N')
+    expect(formulas[0]).toHaveAttribute('data-cfa-formula-prefix', 'Before ')
+    expect(formulas[0]).toHaveAttribute('data-cfa-formula-start', String(inlineStart))
+    expect(formulas[0]).toHaveAttribute('data-cfa-formula-end', String(inlineEnd))
+
+    const displayStart = content.indexOf('$$')
+    const displayEnd = content.indexOf('$$', displayStart + 2) + 2
+    expect(formulas[1]).toHaveAttribute('data-cfa-formula-source', 'R = D/P')
+    expect(formulas[1]).toHaveAttribute('data-cfa-formula-start', String(displayStart))
+    expect(formulas[1]).toHaveAttribute('data-cfa-formula-end', String(displayEnd))
+  })
+
+  it('opens whole-formula highlighting from a KaTeX click', () => {
+    const onUserFormulaClick = vi.fn()
+    const { container } = render(
+      <ContentRenderer content="Before $PV$ after." onUserFormulaClick={onUserFormulaClick} />,
+    )
+    const formula = container.querySelector<HTMLElement>('.katex[data-cfa-formula-source]')!
+
+    fireEvent.click(formula.querySelector('.katex-html')!)
+
+    expect(onUserFormulaClick).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'formula',
+      exact_text: 'PV',
+      prefix: 'Before ',
+      suffix: ' after.',
+      start_offset: 7,
+      end_offset: 11,
+    }))
+  })
+
+  it('applies a persisted formula highlight to the KaTeX root only', () => {
+    const formulaHighlight: UserHighlight = {
+      id: 9,
+      repository_id: 1,
+      relative_path: 'note.md',
+      kind: 'formula',
+      color: 'orange',
+      exact_text: 'PV',
+      prefix: 'Before ',
+      suffix: ' after.',
+      start_offset: 7,
+      end_offset: 11,
+      source_hash: 'hash',
+      created_at: 1,
+      updated_at: 1,
+    }
+    const { container, rerender } = render(
+      <ContentRenderer content="Before $PV$ after." userHighlights={[formulaHighlight]} />,
+    )
+    const formula = container.querySelector<HTMLElement>('.katex')!
+
+    expect(formula).toHaveAttribute('data-cfa-user-highlight', 'formula')
+    expect(formula).toHaveClass('cfa-user-formula-highlight', 'cfa-user-highlight-orange')
+    expect(formula.querySelector('.katex-html')).toBeInTheDocument()
+    expect(formula.querySelector('.katex-mathml')).toBeInTheDocument()
+    expect(formula.querySelector('mark')).not.toBeInTheDocument()
+
+    rerender(<ContentRenderer content="Before $PV$ after." />)
+    expect(formula).not.toHaveAttribute('data-cfa-user-highlight')
+    expect(formula.querySelector('.katex-html')).toBeInTheDocument()
   })
 
   it('renders h4, h5 and h6 as visible headings with their level', () => {
@@ -55,6 +126,46 @@ describe('ContentRenderer', () => {
     expect(screen.getByText('other')).toHaveAttribute('class', '')
     expect(container.querySelector('script')).not.toBeInTheDocument()
     expect(container.querySelector('img')).not.toBeInTheDocument()
+  })
+
+  it('applies persisted user highlights without changing static markdown markers', () => {
+    const userHighlight: UserHighlight = {
+      id: 7,
+      repository_id: 1,
+      relative_path: 'note.md',
+      kind: 'text',
+      color: 'blue',
+      exact_text: 'duration',
+      prefix: 'The ',
+      suffix: ' is important.',
+      start_offset: 4,
+      end_offset: 12,
+      source_hash: 'hash',
+      created_at: 1,
+      updated_at: 1,
+    }
+    const content = '<span class="cfa-mock">mock point</span>\n\n==static highlight==\n\nThe duration is important.'
+    const encoder = new TextEncoder()
+    const staticStart = encoder.encode(content.slice(0, content.indexOf('==static highlight=='))).length
+    const parsed: ParsedMarkdown = {
+      normalized: content,
+      embeds: [],
+      highlights: [{ start: staticStart, end: staticStart + encoder.encode('==static highlight==').length, text: 'static highlight' }],
+      block_ids: [],
+      property_spans: [],
+      diagnostics: [],
+    }
+    const { container, rerender } = render(<ContentRenderer content={content} parsed={parsed} userHighlights={[userHighlight]} />)
+
+    const userMark = container.querySelector('[data-cfa-user-highlight]')
+    expect(userMark).toHaveClass('cfa-user-highlight-blue')
+    expect(userMark).toHaveTextContent('duration')
+    expect(screen.getByText('mock point')).toHaveClass('cfa-mock')
+    expect(screen.getByText('static highlight').tagName).toBe('MARK')
+
+    rerender(<ContentRenderer content={content} parsed={parsed} />)
+    expect(container.querySelector('[data-cfa-user-highlight]')).not.toBeInTheDocument()
+    expect(screen.getByText('static highlight').tagName).toBe('MARK')
   })
 
   it('loads image embeds through the backend and applies numeric width aliases', async () => {

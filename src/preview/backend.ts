@@ -6,8 +6,10 @@ import type {
   Correction,
   CorrectionAction,
   CorrectionState,
+  CreateHighlightInput,
   DailyFocusResult,
   DocumentContent,
+  HighlightIdInput,
   DocumentSummary,
   Formula,
   GeneratedNote,
@@ -16,6 +18,8 @@ import type {
   ParsedMarkdown,
   Repository,
   SearchHit,
+  UpdateHighlightColorInput,
+  UserHighlight,
   VerificationResult,
 } from '../types'
 import { pathMatchesScope } from '../lib/scopes'
@@ -167,7 +171,9 @@ export function createPreviewBackend(): Backend {
     { id: 6, repository_id: 1, relative_path: level3Citation.path, heading: 'Rebalancing', marker_index: 1, source_markdown: '- <span class="cfa-mock">Rebalance when an asset class drifts beyond its tolerance band; calendar rebalancing sets fixed review dates.</span>', source_hash: 'preview-hash-mock-rebalance', ai_markdown: null, ai_model: null, enriched_at: null, created_at: now, updated_at: now },
   ]
   let nextId = 2
+  let nextHighlightId = 1
   let nextAssistantHistoryId = 1
+  let highlights: UserHighlight[] = []
 
   const transition = (state: CorrectionState, action: CorrectionAction): CorrectionState => {
     const transitions: Partial<Record<CorrectionState, Partial<Record<CorrectionAction, CorrectionState>>>> = {
@@ -204,6 +210,24 @@ export function createPreviewBackend(): Backend {
       if (relative_path === previewDocument.relative_path) return previewDocument
       if (relative_path === level3Document.relative_path) return level3Document
       throw { code: 'not_found', message: 'Preview document not found' }
+    },
+    listHighlights: async ({ repository_id, relative_path }) => highlights.filter((item) => item.repository_id === repository_id && item.relative_path === relative_path),
+    createHighlight: async (input: CreateHighlightInput) => {
+      const highlight: UserHighlight = { id: nextHighlightId++, ...input, created_at: now, updated_at: now }
+      highlights = [...highlights, highlight]
+      return highlight
+    },
+    updateHighlightColor: async (input: UpdateHighlightColorInput) => {
+      const current = highlights.find((item) => item.id === input.highlight_id && item.repository_id === input.repository_id)
+      if (!current) throw { code: 'not_found', message: 'Highlight not found' }
+      const updated = { ...current, color: input.color, updated_at: now }
+      highlights = highlights.map((item) => item.id === input.highlight_id ? updated : item)
+      return updated
+    },
+    deleteHighlight: async (input: HighlightIdInput) => {
+      const exists = highlights.some((item) => item.id === input.highlight_id && item.repository_id === input.repository_id)
+      if (!exists) throw { code: 'not_found', message: 'Highlight not found' }
+      highlights = highlights.filter((item) => item.id !== input.highlight_id)
     },
     parseMarkdown: async ({ markdown }): Promise<ParsedMarkdown> => parsePreviewMarkdown(markdown),
     gitStatus: async (): Promise<GitStatusResult> => ({ dirty: false, entries: [] }),

@@ -81,6 +81,49 @@ export interface DocumentContent {
   mtime_ns: number
 }
 
+export type HighlightKind = 'text' | 'formula'
+export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink' | 'purple' | 'orange'
+
+export interface UserHighlight {
+  id: number
+  repository_id: number
+  relative_path: string
+  kind: HighlightKind
+  color: HighlightColor
+  exact_text: string
+  prefix: string
+  suffix: string
+  start_offset: number
+  end_offset: number
+  source_hash: string
+  created_at: number
+  updated_at: number
+}
+
+export interface CreateHighlightInput {
+  repository_id: number
+  relative_path: string
+  kind: HighlightKind
+  color: HighlightColor
+  exact_text: string
+  prefix: string
+  suffix: string
+  start_offset: number
+  end_offset: number
+  source_hash: string
+}
+
+export interface UpdateHighlightColorInput {
+  repository_id: number
+  highlight_id: number
+  color: HighlightColor
+}
+
+export interface HighlightIdInput {
+  repository_id: number
+  highlight_id: number
+}
+
 export interface Citation {
   path: string
   heading: string | null
@@ -422,6 +465,10 @@ export interface Backend {
   listDocuments(input: RepositoryIdInput): Promise<DocumentSummary[]>
   searchDocuments(input: SearchInput): Promise<SearchHit[]>
   readDocument(input: ReadDocumentInput): Promise<DocumentContent>
+  listHighlights(input: ReadDocumentInput): Promise<UserHighlight[]>
+  createHighlight(input: CreateHighlightInput): Promise<UserHighlight>
+  updateHighlightColor(input: UpdateHighlightColorInput): Promise<UserHighlight>
+  deleteHighlight(input: HighlightIdInput): Promise<void>
   parseMarkdown(input: ParseMarkdownInput): Promise<ParsedMarkdown>
   gitStatus(input: RepositoryIdInput): Promise<GitStatusResult>
   gitSync(input: GitSyncInput): Promise<GitSyncOutcome>

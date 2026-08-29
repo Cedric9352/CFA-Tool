@@ -2,9 +2,10 @@ use crate::error::{AppError, AppResult};
 use crate::models::{
     AddRepositoryInput, AnswerQuestionResult, AssistantHistoryEntry, AssistantRequestKind,
     AttachmentContent, AttemptResult, ChoiceQuestion, Citation, Correction, CorrectionAction,
-    CorrectionState, CreateCorrectionInput, CreateQuestionInput, DailyFocusResult, DocumentContent,
-    DocumentSummary, Formula, IndexReport, NotesSource, QuizStats, Repository, SearchHit,
-    SearchInput,
+    CorrectionState, CreateCorrectionInput, CreateHighlightInput, CreateQuestionInput,
+    DailyFocusResult, DocumentContent, DocumentSummary, Formula, HighlightColor, HighlightIdInput,
+    HighlightKind, IndexReport, NotesSource, QuizStats, Repository, SearchHit, SearchInput,
+    UpdateHighlightColorInput, UserHighlight,
 };
 use crate::path_safety::{canonical_repository, display_path, relative_slash_path};
 use crate::state_machine;
@@ -170,6 +171,148 @@ impl Database {
             )
             .optional()?
             .ok_or_else(|| AppError::NotFound(format!("indexed document {relative_path}")))
+    }
+
+    pub fn list_highlights(
+        &self,
+        repository_id: i64,
+        relative_path: &str,
+    ) -> AppResult<Vec<UserHighlight>> {
+        self.repository(repository_id)?;
+        validate_highlight_path(relative_path)?;
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, repository_id, relative_path, kind, color, exact_text, prefix, suffix,
+                    start_offset, end_offset, source_hash, created_at, updated_at
+             FROM highlights
+             WHERE repository_id = ?1 AND relative_path = ?2
+             ORDER BY start_offset, id",
+        )?;
+        let highlights = statement
+            .query_map(
+                params![repository_id, relative_path],
+                user_highlight_from_row,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(highlights)
+    }
+
+    pub fn create_highlight(&self, input: CreateHighlightInput) -> AppResult<UserHighlight> {
+        self.repository(input.repository_id)?;
+        validate_highlight_path(&input.relative_path)?;
+        validate_highlight_anchor(&input)?;
+        let now = now_timestamp()?;
+        let start_offset = i64::try_from(input.start_offset)
+            .map_err(|_| AppError::InvalidInput("highlight start offset is too large".into()))?;
+        let end_offset = i64::try_from(input.end_offset)
+            .map_err(|_| AppError::InvalidInput("highlight end offset is too large".into()))?;
+        let connection = self.lock()?;
+        let document_exists = connection
+            .query_row(
+                "SELECT 1 FROM documents WHERE repository_id = ?1 AND relative_path = ?2",
+                params![input.repository_id, input.relative_path],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !document_exists {
+            return Err(AppError::NotFound(format!(
+                "indexed document {}",
+                input.relative_path
+            )));
+        }
+        connection.execute(
+            "INSERT INTO highlights
+                (repository_id, relative_path, kind, color, exact_text, prefix, suffix,
+                 start_offset, end_offset, source_hash, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+            params![
+                input.repository_id,
+                input.relative_path,
+                input.kind.as_str(),
+                input.color.as_str(),
+                input.exact_text,
+                input.prefix,
+                input.suffix,
+                start_offset,
+                end_offset,
+                input.source_hash,
+                now,
+            ],
+        )?;
+        Ok(UserHighlight {
+            id: connection.last_insert_rowid(),
+            repository_id: input.repository_id,
+            relative_path: input.relative_path,
+            kind: input.kind,
+            color: input.color,
+            exact_text: input.exact_text,
+            prefix: input.prefix,
+            suffix: input.suffix,
+            start_offset: input.start_offset,
+            end_offset: input.end_offset,
+            source_hash: input.source_hash,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    pub fn update_highlight_color(
+        &self,
+        input: UpdateHighlightColorInput,
+    ) -> AppResult<UserHighlight> {
+        let mut highlight = self.highlight(input.repository_id, input.highlight_id)?;
+        let now = now_timestamp()?;
+        let connection = self.lock()?;
+        let changed = connection.execute(
+            "UPDATE highlights SET color = ?1, updated_at = ?2
+             WHERE id = ?3 AND repository_id = ?4",
+            params![
+                input.color.as_str(),
+                now,
+                input.highlight_id,
+                input.repository_id
+            ],
+        )?;
+        if changed != 1 {
+            return Err(AppError::NotFound(format!(
+                "highlight {}",
+                input.highlight_id
+            )));
+        }
+        highlight.color = input.color;
+        highlight.updated_at = now;
+        Ok(highlight)
+    }
+
+    pub fn delete_highlight(&self, input: HighlightIdInput) -> AppResult<()> {
+        self.repository(input.repository_id)?;
+        let connection = self.lock()?;
+        let changed = connection.execute(
+            "DELETE FROM highlights WHERE id = ?1 AND repository_id = ?2",
+            params![input.highlight_id, input.repository_id],
+        )?;
+        if changed != 1 {
+            return Err(AppError::NotFound(format!(
+                "highlight {}",
+                input.highlight_id
+            )));
+        }
+        Ok(())
+    }
+
+    fn highlight(&self, repository_id: i64, id: i64) -> AppResult<UserHighlight> {
+        let connection = self.lock()?;
+        connection
+            .query_row(
+                "SELECT id, repository_id, relative_path, kind, color, exact_text, prefix, suffix,
+                        start_offset, end_offset, source_hash, created_at, updated_at
+                 FROM highlights WHERE id = ?1 AND repository_id = ?2",
+                params![id, repository_id],
+                user_highlight_from_row,
+            )
+            .optional()?
+            .ok_or_else(|| AppError::NotFound(format!("highlight {id}")))
     }
 
     pub fn read_attachment(
@@ -1019,6 +1162,106 @@ fn reconcile_formulas(transaction: &Transaction<'_>, repository_id: i64) -> AppR
     Ok(())
 }
 
+fn user_highlight_from_row(row: &Row<'_>) -> rusqlite::Result<UserHighlight> {
+    let kind: String = row.get(3)?;
+    let kind = HighlightKind::try_from(kind.as_str()).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(
+            3,
+            rusqlite::types::Type::Text,
+            Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
+        )
+    })?;
+    let color: String = row.get(4)?;
+    let color = HighlightColor::try_from(color.as_str()).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(
+            4,
+            rusqlite::types::Type::Text,
+            Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
+        )
+    })?;
+    let start_offset = row.get::<_, i64>(8)?;
+    let end_offset = row.get::<_, i64>(9)?;
+    Ok(UserHighlight {
+        id: row.get(0)?,
+        repository_id: row.get(1)?,
+        relative_path: row.get(2)?,
+        kind,
+        color,
+        exact_text: row.get(5)?,
+        prefix: row.get(6)?,
+        suffix: row.get(7)?,
+        start_offset: usize::try_from(start_offset).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                8,
+                rusqlite::types::Type::Integer,
+                Box::new(error),
+            )
+        })?,
+        end_offset: usize::try_from(end_offset).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                9,
+                rusqlite::types::Type::Integer,
+                Box::new(error),
+            )
+        })?,
+        source_hash: row.get(10)?,
+        created_at: row.get(11)?,
+        updated_at: row.get(12)?,
+    })
+}
+
+fn validate_highlight_path(relative_path: &str) -> AppResult<()> {
+    let path = relative_path.trim();
+    if path.is_empty() || path != relative_path {
+        return Err(AppError::InvalidInput(
+            "highlight document path cannot be empty or padded".into(),
+        ));
+    }
+    let path = Path::new(relative_path);
+    if path.is_absolute()
+        || path.components().any(|component| {
+            matches!(
+                component,
+                std::path::Component::ParentDir | std::path::Component::RootDir
+            )
+        })
+    {
+        return Err(AppError::UnsafePath(
+            "highlight document path must stay inside the repository".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_highlight_anchor(input: &CreateHighlightInput) -> AppResult<()> {
+    const MAX_EXACT_CHARS: usize = 10_000;
+    const MAX_CONTEXT_CHARS: usize = 512;
+    if input.exact_text.trim().is_empty() {
+        return Err(AppError::InvalidInput(
+            "highlight text cannot be empty".into(),
+        ));
+    }
+    if input.exact_text.chars().count() > MAX_EXACT_CHARS
+        || input.prefix.chars().count() > MAX_CONTEXT_CHARS
+        || input.suffix.chars().count() > MAX_CONTEXT_CHARS
+    {
+        return Err(AppError::InvalidInput(
+            "highlight text or context is too long".into(),
+        ));
+    }
+    if input.end_offset <= input.start_offset {
+        return Err(AppError::InvalidInput(
+            "highlight end offset must follow its start offset".into(),
+        ));
+    }
+    if input.source_hash.trim().is_empty() {
+        return Err(AppError::InvalidInput(
+            "highlight source hash cannot be empty".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn formula_from_row(row: &Row<'_>) -> rusqlite::Result<Formula> {
     Ok(Formula {
         id: row.get(0)?,
@@ -1324,6 +1567,21 @@ fn migrate_schema(connection: &mut Connection) -> AppResult<()> {
     connection.execute_batch(CORE_SCHEMA)?;
     let transaction = connection.transaction()?;
 
+    let highlight_columns = {
+        let mut statement = transaction.prepare("PRAGMA table_info(highlights)")?;
+        let columns = statement
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<Result<Vec<_>, _>>()?;
+        columns
+    };
+    if !highlight_columns.iter().any(|column| column == "kind") {
+        transaction.execute_batch(
+            "ALTER TABLE highlights
+             ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'
+             CHECK(kind IN ('text', 'formula'));",
+        )?;
+    }
+
     let daily_focus_columns = {
         let mut statement = transaction.prepare("PRAGMA table_info(daily_focus)")?;
         let columns = statement
@@ -1540,6 +1798,23 @@ CREATE TABLE IF NOT EXISTS formulas (
     updated_at INTEGER NOT NULL,
     UNIQUE(repository_id, relative_path, marker_index)
 );
+CREATE TABLE IF NOT EXISTS highlights (
+    id INTEGER PRIMARY KEY,
+    repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    relative_path TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'text' CHECK(kind IN ('text', 'formula')),
+    color TEXT NOT NULL CHECK(color IN ('yellow', 'green', 'blue', 'pink', 'purple', 'orange')),
+    exact_text TEXT NOT NULL,
+    prefix TEXT NOT NULL,
+    suffix TEXT NOT NULL,
+    start_offset INTEGER NOT NULL,
+    end_offset INTEGER NOT NULL,
+    source_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS highlights_document_position
+    ON highlights(repository_id, relative_path, start_offset, id);
 "#;
 
 const DAILY_FOCUS_SCHEMA: &str = r#"
