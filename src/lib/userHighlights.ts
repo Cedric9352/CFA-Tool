@@ -34,11 +34,12 @@ interface TextBlock {
   element: Element
   text: string
   segments: TextSegment[]
+  ancestorPrefix: string
 }
 
 function isHiddenText(element: Element | null): boolean {
   if (!element) return true
-  if (element.closest('.sr-only, .katex-mathml, .cfa-find-match, .obsidian-image, .obsidian-embed')) return true
+  if (element.closest('.sr-only, .katex-mathml, .obsidian-image, .obsidian-embed')) return true
   if (element.closest('.katex')) return true
   const ariaHidden = element.closest('[aria-hidden="true"]')
   if (ariaHidden && !ariaHidden.closest('.katex-html')) return true
@@ -58,9 +59,53 @@ function blockForNode(root: Element, node: Node): Element | null {
   return block && root.contains(block) ? block : null
 }
 
+function appendListItemLabel(node: Node, parts: string[]): void {
+  for (const child of node.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      parts.push(child.textContent ?? '')
+      continue
+    }
+    if (child.nodeType !== Node.ELEMENT_NODE) continue
+    const element = child as Element
+    // Nested list contents belong to descendant items. Pruning the subtree here
+    // keeps selection capture proportional to the ancestor path, not the note.
+    if (element.matches('ul, ol') || isHiddenText(element)) continue
+    appendListItemLabel(element, parts)
+  }
+}
+
+function listItemLabel(item: Element, cache: WeakMap<Element, string>): string {
+  const cached = cache.get(item)
+  if (cached !== undefined) return cached
+  const parts: string[] = []
+  appendListItemLabel(item, parts)
+  const label = parts.join('').replace(/\s+/g, ' ').trim()
+  cache.set(item, label)
+  return label
+}
+
+function ancestorListPrefix(element: Element, labelCache: WeakMap<Element, string>): string {
+  const labels: string[] = []
+  const currentItem = element.closest('li')
+  let ancestor = currentItem?.parentElement?.closest('li') ?? null
+  while (ancestor) {
+    const label = listItemLabel(ancestor, labelCache)
+    if (label) labels.push(label)
+    ancestor = ancestor.parentElement?.closest('li') ?? null
+  }
+  return labels.reverse().join('\n')
+}
+
+function textBefore(block: TextBlock, offset: number): string {
+  const localPrefix = block.text.slice(0, offset)
+  if (!block.ancestorPrefix) return localPrefix
+  return localPrefix ? `${block.ancestorPrefix}\n${localPrefix}` : block.ancestorPrefix
+}
+
 function collectTextBlocks(root: Element): TextBlock[] {
   const groups = new Map<Element, TextBlock>()
   const hiddenByElement = new WeakMap<Element, boolean>()
+  const listItemLabels = new WeakMap<Element, string>()
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement
@@ -78,7 +123,12 @@ function collectTextBlocks(root: Element): TextBlock[] {
   while ((node = walker.nextNode())) {
     const textNode = node as Text
     const block = blockForNode(root, textNode) ?? root
-    const group = groups.get(block) ?? { element: block, text: '', segments: [] }
+    const group = groups.get(block) ?? {
+      element: block,
+      text: '',
+      segments: [],
+      ancestorPrefix: ancestorListPrefix(block, listItemLabels),
+    }
     const start = group.text.length
     group.text += textNode.data
     group.segments.push({ node: textNode, start, end: group.text.length })
@@ -148,7 +198,7 @@ export function getUserHighlightSelection(root: HTMLElement): UserHighlightSelec
   return {
     kind: 'text',
     exact_text: exact,
-    prefix: block.text.slice(Math.max(0, start - contextLength), start),
+    prefix: textBefore(block, start).slice(-contextLength),
     suffix: block.text.slice(end, end + contextLength),
     start_offset: start,
     end_offset: end,
@@ -210,27 +260,44 @@ export function getUserFormulaHighlightSelection(
   }
 }
 
-function chooseOccurrence(block: TextBlock, highlight: UserHighlight): { start: number; end: number } | null {
-  const occurrences = allOccurrences(block.text, highlight.exact_text)
-  if (!occurrences.length) return null
-  if (occurrences.length === 1) {
-    const start = occurrences[0]
-    return { start, end: start + highlight.exact_text.length }
-  }
+interface TextOccurrenceTarget {
+  block: TextBlock
+  start: number
+  end: number
+}
 
-  const scored = occurrences.map((start) => {
-    const end = start + highlight.exact_text.length
-    let score = 0
-    if (!highlight.prefix || block.text.slice(Math.max(0, start - highlight.prefix.length), start).endsWith(highlight.prefix)) score += 3
-    if (!highlight.suffix || block.text.slice(end, end + highlight.suffix.length).startsWith(highlight.suffix)) score += 3
-    score -= Math.min(Math.abs(start - highlight.start_offset) / 10_000, 1)
-    return { start, end, score }
-  }).sort((left, right) => right.score - left.score)
+function chooseTextOccurrence(
+  blocks: TextBlock[],
+  highlight: UserHighlight,
+): TextOccurrenceTarget | null {
+  const candidates = blocks.flatMap((block) => allOccurrences(block.text, highlight.exact_text)
+    .map((start) => ({
+      block,
+      start,
+      end: start + highlight.exact_text.length,
+    })))
+  if (!candidates.length) return null
+  if (candidates.length === 1) return candidates[0]
+
+  const scored = candidates.map((target) => {
+    const candidatePrefix = textBefore(target.block, target.start)
+    const candidateSuffix = target.block.text.slice(target.end)
+    const prefixMatches = Boolean(highlight.prefix) && candidatePrefix.endsWith(highlight.prefix)
+    const suffixMatches = Boolean(highlight.suffix) && candidateSuffix.startsWith(highlight.suffix)
+    const offsetMatches = target.start === highlight.start_offset && target.end === highlight.end_offset
+    return {
+      target,
+      evidence: Number(prefixMatches) + Number(suffixMatches) + Number(offsetMatches),
+      score: Number(prefixMatches) * 3 + Number(suffixMatches) * 3 + Number(offsetMatches),
+      distance: Math.abs(target.start - highlight.start_offset),
+    }
+  }).filter((candidate) => candidate.evidence > 0)
+    .sort((left, right) => right.score - left.score || left.distance - right.distance)
 
   const best = scored[0]
   const second = scored[1]
-  if (!best || (second && Math.abs(best.score - second.score) < 0.01)) return null
-  return { start: best.start, end: best.end }
+  if (!best || (second && best.score === second.score)) return null
+  return best.target
 }
 
 function chooseFormulaTarget(
@@ -300,11 +367,12 @@ export function applyUserHighlights(root: HTMLElement, highlights: UserHighlight
   const textHighlights = highlights.filter((highlight) => highlight.kind === 'text')
   const blocks = textHighlights.length ? collectTextBlocks(root) : []
   const matches = textHighlights.flatMap((highlight) => {
-    const blockMatches = blocks.flatMap((block) => {
-      const occurrence = chooseOccurrence(block, highlight)
-      return occurrence ? [{ highlight, block, ...occurrence, segments: segmentsForRange(block, occurrence.start, occurrence.end) }] : []
-    })
-    return blockMatches.length === 1 ? blockMatches : []
+    const occurrence = chooseTextOccurrence(blocks, highlight)
+    return occurrence ? [{
+      highlight,
+      ...occurrence,
+      segments: segmentsForRange(occurrence.block, occurrence.start, occurrence.end),
+    }] : []
   })
 
   const accepted = new Map<Element, Array<{ start: number; end: number; highlight: UserHighlight; segments: TextSegment[] }>>()

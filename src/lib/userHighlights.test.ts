@@ -79,6 +79,85 @@ describe('user highlights', () => {
     root.remove()
   })
 
+  it('captures the derivatives sentence inside a nested list item', () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<ul><li>Two-period binominal model<ul><li>从后向前计算期望并折现，依次得到中间节点的value</li></ul></li></ul>'
+    document.body.appendChild(root)
+    const text = root.querySelectorAll('li')[1].firstChild!
+    const exact = '从后向前计算期望并折现'
+    const range = document.createRange()
+    range.setStart(text, 0)
+    range.setEnd(text, exact.length)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+
+    expect(getUserHighlightSelection(root)).toMatchObject({
+      kind: 'text',
+      exact_text: exact,
+      prefix: 'Two-period binominal model',
+      suffix: '，依次得到中间节点的value',
+      start_offset: 0,
+      end_offset: exact.length,
+    })
+    selection.removeAllRanges()
+    root.remove()
+  })
+
+  it('captures selected text inside an in-page search match', () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<ul><li>Two-period binominal model<ul><li><span class="cfa-find-match">从后向前计算期望并折现</span>，依次得到中间节点的value</li></ul></li></ul>'
+    document.body.appendChild(root)
+    const text = root.querySelector('.cfa-find-match')!.firstChild!
+    const exact = '从后向前计算期望并折现'
+    const range = document.createRange()
+    range.setStart(text, 0)
+    range.setEnd(text, exact.length)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+
+    expect(getUserHighlightSelection(root)).toMatchObject({
+      kind: 'text',
+      exact_text: exact,
+      prefix: 'Two-period binominal model',
+      suffix: '，依次得到中间节点的value',
+      start_offset: 0,
+      end_offset: exact.length,
+    })
+    selection.removeAllRanges()
+    root.remove()
+  })
+
+  it('uses ancestor list context to restore the correct duplicate sentence', () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<ul><li>Two-period binominal model<ul><li>从后向前计算期望并折现，依次得到中间节点的value</li></ul></li><li>Two-period binominal tree(American call)<ul><li>从后向前计算期望并折现，依次得到中间节点的value（持有至到期的价值）</li></ul></li></ul>'
+    document.body.appendChild(root)
+    const items = root.querySelectorAll('li li')
+    const text = items[0].firstChild!
+    const exact = '从后向前计算期望并折现'
+    const range = document.createRange()
+    range.setStart(text, 0)
+    range.setEnd(text, exact.length)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const captured = getUserHighlightSelection(root)!
+    selection.removeAllRanges()
+
+    applyUserHighlights(root, [highlight({
+      exact_text: captured.exact_text,
+      prefix: captured.prefix,
+      suffix: captured.suffix,
+      start_offset: captured.start_offset,
+      end_offset: captured.end_offset,
+    })])
+
+    expect(items[0].querySelector('[data-cfa-user-highlight]')).toHaveTextContent(exact)
+    expect(items[1].querySelector('[data-cfa-user-highlight]')).not.toBeInTheDocument()
+    root.remove()
+  })
+
   it('does not choose an ambiguous duplicate without distinguishing context', () => {
     const root = document.createElement('div')
     root.innerHTML = '<p>duration</p><p>duration</p>'

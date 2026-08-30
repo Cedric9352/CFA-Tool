@@ -74,6 +74,55 @@ describe('Reader', () => {
     selection.removeAllRanges()
   })
 
+  it('creates the correct highlight from an in-page search match duplicated in nested lists', async () => {
+    const backend = createPreviewBackend()
+    const exact = '从后向前计算期望并折现'
+    const highlightDocument = {
+      ...document,
+      content: `# Real title\n\n- Two-period binominal model\n  - ${exact}，依次得到中间节点的value\n- Two-period binominal tree(American call)\n  - ${exact}，依次得到中间节点的value（持有至到期的价值）`,
+    }
+    const { container } = render(
+      <Reader backend={backend} document={highlightDocument} loading={false} sidebarOpen onOpenSidebar={vi.fn()} />,
+    )
+
+    fireEvent.keyDown(window, { key: 'f', ctrlKey: true })
+    const input = await screen.findByLabelText('页内搜索关键词')
+    fireEvent.change(input, { target: { value: exact } })
+    const match = await waitFor(() => {
+      const element = container.querySelector<HTMLElement>('.cfa-find-current')
+      expect(element).not.toBeNull()
+      return element!
+    })
+    const text = match.firstChild
+    expect(text).not.toBeNull()
+    const range = window.document.createRange()
+    range.setStart(text!, 0)
+    range.setEnd(text!, exact.length)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+
+    fireEvent.mouseUp(match)
+    await screen.findByRole('toolbar', { name: '选择高亮颜色' })
+    fireEvent.click(screen.getByRole('button', { name: '标记为黄色' }))
+
+    await waitFor(async () => {
+      await expect(backend.listHighlights({
+        repository_id: 1,
+        relative_path: highlightDocument.relative_path,
+      })).resolves.toEqual([
+        expect.objectContaining({
+          exact_text: exact,
+          prefix: 'Two-period binominal model',
+        }),
+      ])
+    })
+    const items = container.querySelectorAll('.study-prose li li')
+    expect(items[0].querySelector('[data-cfa-user-highlight]')).toHaveTextContent(exact)
+    expect(items[1].querySelector('[data-cfa-user-highlight]')).not.toBeInTheDocument()
+    selection.removeAllRanges()
+  })
+
   it('changes and deletes an existing persisted highlight', async () => {
     const backend = createPreviewBackend()
     const highlightDocument = {
